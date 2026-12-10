@@ -13,6 +13,7 @@ from pydantic import (
     ConfigDict,
     FiniteFloat,
     TypeAdapter,
+    ValidationError,
 )
 
 from aemet_weather.aemet.errors import AemetInvalidResponseError
@@ -33,7 +34,17 @@ type Reading = Annotated[FiniteFloat | None, BeforeValidator(_missing_to_none)]
 
 
 class _Record(BaseModel):
-    """The fields of one raw record that we use; the rest are ignored."""
+    """The fields of one raw record that we use; the rest are ignored.
+
+    Names mirror AEMET's JSON, so they can be checked against its docs:
+
+    - `identificacion`: station id, e.g. "89064"
+    - `nombre`: station name, e.g. "JCI Estacion meteorologica"
+    - `fhora`: observation time, in UTC
+    - `temp`: air temperature in °C
+    - `pres`: air pressure in hPa
+    - `vel`: wind speed in m/s
+    """
 
     model_config = ConfigDict(extra="ignore", frozen=True)
 
@@ -59,15 +70,25 @@ class StationData:
     observations: list[Observation]
 
 
-def parse_records(payload: bytes, station_id: str) -> StationData:
-    """Parse a `datos` download for `station_id` into observations in UTC.
+def read_json(payload: bytes) -> object:
+    """Decode an AEMET body as declared (ISO-8859-15) and parse it as JSON."""
+    try:
+        return json.loads(payload.decode(ENCODING))
+    except ValueError as error:  # JSONDecodeError is a ValueError
+        raise AemetInvalidResponseError(
+            f"AEMET answered with something that is not JSON: {error}"
+        ) from error
+
+
+def parse_records(raw: object, station_id: str) -> StationData:
+    """Turn a parsed `datos` download for `station_id` into observations in UTC.
 
     Raises AemetInvalidResponseError for anything that is not a list of records
     for that station.
     """
     try:
-        records = _RECORDS.validate_python(json.loads(payload.decode(ENCODING)))
-    except ValueError as error:  # covers JSONDecodeError and pydantic's ValidationError
+        records = _RECORDS.validate_python(raw)
+    except ValidationError as error:
         raise AemetInvalidResponseError(
             f"unreadable AEMET data for station {station_id}: {error}"
         ) from error
