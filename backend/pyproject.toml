@@ -1,0 +1,68 @@
+[project]
+name = "aemet-weather"
+version = "0.1.0"
+description = "Web API for AEMET Antarctic weather observations, with DST-correct aggregation in Europe/Madrid time."
+requires-python = ">=3.13"
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "mypy>=1.18",
+    "pytest>=8.4",
+    "pytest-cov>=7.0",
+    "ruff>=0.14",
+]
+
+[build-system]
+requires = ["uv_build>=0.12,<0.13"]
+build-backend = "uv_build"
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+
+[tool.ruff.lint]
+select = [
+    "E", "W",   # pycodestyle
+    "F",        # pyflakes
+    "I",        # isort
+    "N",        # pep8-naming
+    "UP",       # pyupgrade
+    "B",        # bugbear
+    "A",        # shadowed builtins
+    "C4",       # comprehensions
+    "DTZ",      # naive datetimes
+    "SIM",      # simplifications
+    "PT",       # pytest style
+    "RUF",      # ruff-specific
+    "ASYNC",    # async pitfalls
+    "S",        # security
+    "TRY",      # exception handling
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101"]  # assert is how pytest works
+
+[tool.mypy]
+python_version = "3.13"
+strict = true
+files = ["src", "tests"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["--strict-markers", "--strict-config", "-ra", "-m", "not integration and not live"]
+xfail_strict = true
+markers = [
+    "integration: needs Docker (real Postgres via testcontainers)",
+    "live: calls the real AEMET API; needs AEMET_API_KEY and spends quota",
+]
+
+[tool.coverage.run]
+source = ["aemet_weather"]
+branch = true
+
+[tool.coverage.report]
+fail_under = 90
+show_missing = true
+skip_covered = true
+exclude_also = ["if TYPE_CHECKING:", "raise NotImplementedError", "\\.\\.\\."]
