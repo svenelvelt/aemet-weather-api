@@ -5,6 +5,7 @@ description = "Web API for AEMET Antarctic weather observations, with DST-correc
 requires-python = ">=3.13"
 dependencies = [
     "pandas>=3.1",
+    "pydantic>=2.14",
     "tzdata>=2026.6",
 ]
 
@@ -57,6 +58,7 @@ ignore = [
 [tool.mypy]
 python_version = "3.13"
 strict = true
+plugins = ["pydantic.mypy"]
 files = ["src", "tests"]
 
 [tool.pytest.ini_options]
