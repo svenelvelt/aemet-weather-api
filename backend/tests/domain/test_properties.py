@@ -15,7 +15,7 @@ from aemet_weather.domain.aggregation import DataPoint, aggregate
 from aemet_weather.domain.models import Aggregation, Field, Observation
 from aemet_weather.domain.ranges import TimeRange
 from aemet_weather.domain.time_rules import MADRID, parse_instant, to_local
-from tests.domain.builders import ALL_FIELDS, TEN_MINUTES
+from tests.builders import ALL_FIELDS, TEN_MINUTES
 
 ONE_HOUR = timedelta(hours=1)
 FALL_BACK_2026 = date(2026, 10, 25)

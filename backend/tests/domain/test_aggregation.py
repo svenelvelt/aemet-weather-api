@@ -7,7 +7,7 @@ import pytest
 from aemet_weather.domain.aggregation import DataPoint, aggregate
 from aemet_weather.domain.models import Aggregation, Field, Observation
 from aemet_weather.domain.ranges import TimeRange
-from tests.domain.builders import ALL_FIELDS, TEN_MINUTES, observation, utc
+from tests.builders import ALL_FIELDS, TEN_MINUTES, observation, utc
 
 # The brief's days, as UTC instants of local midnight to local midnight.
 FALL_BACK_DAY = TimeRange(

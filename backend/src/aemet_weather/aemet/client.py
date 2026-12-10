@@ -35,6 +35,8 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_BASE_URL: Final = "https://opendata.aemet.es/opendata"
 _ONE_SECOND: Final = timedelta(seconds=1)
+# AEMET refuses ranges over one month (estado 400) and still counts the call.
+_LONGEST_PERIOD: Final = timedelta(days=31)
 
 
 class _Envelope(BaseModel):
@@ -68,8 +70,14 @@ class AemetClient:
     async def fetch(self, station_id: str, period: TimeRange) -> StationData:
         """Return the station's observations within `period` (half-open, UTC).
 
-        A period without data gives an empty result, not an error.
+        A period without data gives an empty result, not an error. A period over
+        31 days is a bug in the caller, refused before spending quota.
         """
+        if period.end - period.start > _LONGEST_PERIOD:
+            raise ValueError(
+                "AEMET serves at most 31 days per call, "
+                f"got {period.start.isoformat()} to {period.end.isoformat()}"
+            )
         index = await self._index(station_id, period)
         if index.estado == HTTPStatus.NOT_FOUND:
             return StationData(station_name=None, observations=[])

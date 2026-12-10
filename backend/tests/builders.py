@@ -1,9 +1,11 @@
-"""Small helpers for building domain values in tests."""
+"""Small helpers shared by the tests: domain values and recorded AEMET responses."""
 
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 from aemet_weather.domain.models import Field, Observation
 
+AEMET_FIXTURES = Path(__file__).parent / "fixtures" / "aemet"
 TEN_MINUTES = timedelta(minutes=10)
 ALL_FIELDS = tuple(Field)
 
@@ -19,3 +21,8 @@ def observation(
     wind_speed: float | None = None,
 ) -> Observation:
     return Observation("89064", observed_at, temperature, pressure, wind_speed)
+
+
+def aemet_fixture(name: str) -> bytes:
+    """The raw bytes of a recorded AEMET response, as received."""
+    return (AEMET_FIXTURES / name).read_bytes()

@@ -1,6 +1,5 @@
 import logging
 from collections.abc import AsyncIterator, Iterator
-from pathlib import Path
 
 import httpx
 import pytest
@@ -18,11 +17,10 @@ from aemet_weather.aemet.errors import (
     AemetUnavailableError,
 )
 from aemet_weather.domain.ranges import TimeRange
-from tests.domain.builders import utc
+from tests.builders import aemet_fixture, utc
 
 pytestmark = pytest.mark.anyio
 
-FIXTURES = Path(__file__).parent.parent / "fixtures" / "aemet"
 BASE_URL = "https://opendata.aemet.example/opendata"
 API_KEY = "test-key-that-must-never-leak"
 # The recorded day: AEMET was asked for 2025-01-15T00:00:00 to 2025-01-16T00:00:00 (inclusive).
@@ -32,10 +30,6 @@ INDEX_URL = (
     "/fechafin/2025-01-15T23:59:59UTC/estacion/89064"
 )
 DATOS_URL = "https://opendata.aemet.es/opendata/sh/test-datos"  # placeholder in the fixture
-
-
-def fixture(name: str) -> bytes:
-    return (FIXTURES / name).read_bytes()
 
 
 def envelope(estado: int, descripcion: str = "") -> dict[str, object]:
@@ -60,8 +54,8 @@ async def client() -> AsyncIterator[AemetClient]:
 async def test_fetch_follows_the_datos_link_and_returns_observations(
     aemet: respx.MockRouter, client: AemetClient
 ) -> None:
-    aemet.get(INDEX_URL).respond(200, content=fixture("index_success.json"))
-    aemet.get(DATOS_URL).respond(200, content=fixture("datos_89064_2025-01-15.json"))
+    aemet.get(INDEX_URL).respond(200, content=aemet_fixture("index_success.json"))
+    aemet.get(DATOS_URL).respond(200, content=aemet_fixture("datos_89064_2025-01-15.json"))
 
     data = await client.fetch("89064", DAY)
 
@@ -74,8 +68,8 @@ async def test_fetch_follows_the_datos_link_and_returns_observations(
 async def test_the_key_goes_in_a_header_on_step_one_only(
     aemet: respx.MockRouter, client: AemetClient
 ) -> None:
-    index = aemet.get(INDEX_URL).respond(200, content=fixture("index_success.json"))
-    datos = aemet.get(DATOS_URL).respond(200, content=fixture("datos_89064_2025-01-15.json"))
+    index = aemet.get(INDEX_URL).respond(200, content=aemet_fixture("index_success.json"))
+    datos = aemet.get(DATOS_URL).respond(200, content=aemet_fixture("datos_89064_2025-01-15.json"))
 
     await client.fetch("89064", DAY)
 
@@ -88,7 +82,7 @@ async def test_the_key_goes_in_a_header_on_step_one_only(
 async def test_no_data_is_an_empty_result_without_a_second_call(
     aemet: respx.MockRouter, client: AemetClient
 ) -> None:
-    aemet.get(INDEX_URL).respond(200, content=fixture("index_no_data.json"))
+    aemet.get(INDEX_URL).respond(200, content=aemet_fixture("index_no_data.json"))
     datos = aemet.get(DATOS_URL)
 
     data = await client.fetch("89064", DAY)
@@ -96,6 +90,37 @@ async def test_no_data_is_an_empty_result_without_a_second_call(
     assert data.observations == []
     assert data.station_name is None
     assert not datos.called
+
+
+@pytest.mark.parametrize(
+    "period",
+    [
+        pytest.param(TimeRange(utc(2025, 1, 1), utc(2025, 2, 1)), id="31-day January"),
+        pytest.param(TimeRange(utc(2025, 2, 1), utc(2025, 3, 1)), id="28-day February"),
+    ],
+)
+async def test_a_calendar_month_is_fetched(
+    aemet: respx.MockRouter, client: AemetClient, period: TimeRange
+) -> None:
+    index = aemet.get(url__startswith=f"{BASE_URL}/api/antartida/").respond(
+        200, content=aemet_fixture("index_no_data.json")
+    )
+
+    await client.fetch("89064", period)
+
+    assert index.called
+
+
+async def test_a_period_longer_than_aemet_allows_is_refused_without_a_call(
+    aemet: respx.MockRouter, client: AemetClient
+) -> None:
+    # AEMET refuses more than one month with estado 400, and the refusal still uses quota.
+    index = aemet.get(url__startswith=f"{BASE_URL}/api/antartida/")
+
+    with pytest.raises(ValueError, match="at most 31 days"):
+        await client.fetch("89064", TimeRange(utc(2025, 1, 1), utc(2025, 2, 1, 0, 10)))
+
+    assert not index.called
 
 
 # --- estado in the body decides, not the HTTP status ------------------------------------------
@@ -146,7 +171,7 @@ async def test_step_one_without_a_status_envelope_is_invalid(
 async def test_an_expired_datos_link_is_a_retryable_error(
     aemet: respx.MockRouter, client: AemetClient
 ) -> None:
-    aemet.get(INDEX_URL).respond(200, content=fixture("index_success.json"))
+    aemet.get(INDEX_URL).respond(200, content=aemet_fixture("index_success.json"))
     aemet.get(DATOS_URL).respond(200, json=envelope(404, "datos expirados"))
 
     with pytest.raises(AemetDataExpiredError):
@@ -156,7 +181,7 @@ async def test_an_expired_datos_link_is_a_retryable_error(
 async def test_a_rate_limit_on_step_two_is_a_rate_limit_error(
     aemet: respx.MockRouter, client: AemetClient
 ) -> None:
-    aemet.get(INDEX_URL).respond(200, content=fixture("index_success.json"))
+    aemet.get(INDEX_URL).respond(200, content=aemet_fixture("index_success.json"))
     aemet.get(DATOS_URL).respond(200, json=envelope(429, "Too Many Requests"))
 
     with pytest.raises(AemetRateLimitedError):
@@ -188,8 +213,8 @@ async def test_an_http_error_without_a_json_body_maps_by_status(
 async def test_network_failures_on_either_step_are_unavailable(
     aemet: respx.MockRouter, client: AemetClient, failure: httpx.TransportError, step: str
 ) -> None:
-    index = aemet.get(INDEX_URL).respond(200, content=fixture("index_success.json"))
-    datos = aemet.get(DATOS_URL).respond(200, content=fixture("datos_89064_2025-01-15.json"))
+    index = aemet.get(INDEX_URL).respond(200, content=aemet_fixture("index_success.json"))
+    datos = aemet.get(DATOS_URL).respond(200, content=aemet_fixture("datos_89064_2025-01-15.json"))
     (index if step == "index" else datos).side_effect = failure
 
     with pytest.raises(AemetUnavailableError):
@@ -227,7 +252,7 @@ async def test_each_call_is_logged_with_estado_and_quota_but_never_the_key(
         json={**envelope(200, "exito"), "datos": signed_link},
         headers={"Remaining-request-endpoint": "18"},
     )
-    aemet.get(signed_link).respond(200, content=fixture("datos_89064_2025-01-15.json"))
+    aemet.get(signed_link).respond(200, content=aemet_fixture("datos_89064_2025-01-15.json"))
     caplog.set_level(logging.DEBUG)
 
     await client.fetch("89064", DAY)

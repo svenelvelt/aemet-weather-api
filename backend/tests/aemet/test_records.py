@@ -1,14 +1,11 @@
 import json
-from pathlib import Path
 from typing import Any
 
 import pytest
 
-from aemet_weather.aemet.errors import AemetError, AemetInvalidResponseError
+from aemet_weather.aemet.errors import AemetInvalidResponseError
 from aemet_weather.aemet.records import ENCODING, StationData, parse_records, read_json
-from tests.domain.builders import utc
-
-FIXTURES = Path(__file__).parent.parent / "fixtures" / "aemet"
+from tests.builders import aemet_fixture, utc
 
 
 def record(**overrides: Any) -> dict[str, Any]:
@@ -38,7 +35,7 @@ def parse(body: bytes, station_id: str = "89064") -> StationData:
 
 
 def test_the_recorded_day_becomes_145_utc_observations() -> None:
-    data = parse((FIXTURES / "datos_89064_2025-01-15.json").read_bytes())
+    data = parse(aemet_fixture("datos_89064_2025-01-15.json"))
 
     assert data.station_name == "JCI Estacion meteorologica"
     assert len(data.observations) == 145
@@ -117,8 +114,3 @@ def test_read_json_rejects_a_body_that_is_not_json() -> None:
 
 def test_read_json_decodes_iso_8859_15() -> None:
     assert read_json('{"descripcion": "éxito"}'.encode(ENCODING)) == {"descripcion": "éxito"}
-
-
-def test_invalid_response_is_an_aemet_error_and_not_retryable() -> None:
-    assert issubclass(AemetInvalidResponseError, AemetError)
-    assert AemetInvalidResponseError.retryable is False

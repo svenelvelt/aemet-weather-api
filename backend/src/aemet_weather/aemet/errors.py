@@ -20,7 +20,7 @@ class AemetUnavailableError(AemetError):
 
 
 class AemetRateLimitedError(AemetError):
-    """AEMET rejected the call because the quota (40 calls per minute) was used up."""
+    """AEMET rejected the call because its request quota was used up."""
 
     retryable = True
 

@@ -3,7 +3,7 @@ from datetime import UTC, datetime, timedelta, timezone
 import pytest
 
 from aemet_weather.domain.ranges import InvalidRangeError, TimeRange
-from tests.domain.builders import TEN_MINUTES, observation
+from tests.builders import TEN_MINUTES, observation
 
 START = datetime(2026, 10, 24, 22, 0, tzinfo=UTC)
 END = datetime(2026, 10, 25, 23, 0, tzinfo=UTC)

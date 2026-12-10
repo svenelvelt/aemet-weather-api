@@ -8,7 +8,7 @@ from aemet_weather.domain.time_rules import (
     require_utc,
     to_local,
 )
-from tests.domain.builders import utc
+from tests.builders import utc
 
 
 @pytest.mark.parametrize(
