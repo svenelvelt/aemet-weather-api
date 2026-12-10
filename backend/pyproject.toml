@@ -40,6 +40,12 @@ select = [
     "TRY",      # exception handling
 ]
 
+ignore = [
+    # Errors a caller can trigger get their own exception class with the message
+    # inside; errors that signal a bug in our code are a plain inline ValueError.
+    "TRY003",
+]
+
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101"]  # assert is how pytest works
 

@@ -1,7 +1,7 @@
 """How request times are read and how instants are shown in Europe/Madrid time."""
 
 import re
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Final
 from zoneinfo import ZoneInfo
 
@@ -46,9 +46,21 @@ def parse_instant(text: str) -> datetime:
     return parsed.astimezone(UTC)
 
 
+def require_utc(value: datetime, name: str) -> None:
+    """Reject a time that is naive or not in UTC.
+
+    Internally every instant is UTC; local time is applied only when reading
+    request times and when bucketing and formatting output.
+    """
+    offset = value.utcoffset()
+    if offset is None:
+        raise ValueError(f"{name} needs a time zone, got {value.isoformat()}")
+    if offset != timedelta(0):
+        raise ValueError(f"{name} must be in UTC, got {value.isoformat()}")
+
+
 def to_local(instant: datetime) -> datetime:
     """Show an instant in Europe/Madrid time, with the offset in force then."""
     if instant.tzinfo is None:
-        msg = f"instant needs a time zone, got {instant.isoformat()}"
-        raise ValueError(msg)
+        raise ValueError(f"instant needs a time zone, got {instant.isoformat()}")
     return instant.astimezone(MADRID)

@@ -1,8 +1,13 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 
-from aemet_weather.domain.time_rules import InvalidDatetimeError, parse_instant, to_local
+from aemet_weather.domain.time_rules import (
+    InvalidDatetimeError,
+    parse_instant,
+    require_utc,
+    to_local,
+)
 
 
 def utc(year: int, month: int, day: int, hour: int = 0, minute: int = 0) -> datetime:
@@ -91,3 +96,17 @@ def test_to_local_shows_madrid_time_with_its_offset(instant: datetime, expected:
 def test_to_local_rejects_a_naive_time() -> None:
     with pytest.raises(ValueError, match="time zone"):
         to_local(datetime(2026, 7, 1, 12))  # noqa: DTZ001
+
+
+def test_require_utc_accepts_a_utc_time() -> None:
+    require_utc(utc(2026, 7, 1, 12), "start")
+
+
+def test_require_utc_names_the_value_when_it_is_naive() -> None:
+    with pytest.raises(ValueError, match="start needs a time zone"):
+        require_utc(datetime(2026, 7, 1, 12), "start")  # noqa: DTZ001
+
+
+def test_require_utc_names_the_value_when_it_has_another_offset() -> None:
+    with pytest.raises(ValueError, match="end must be in UTC"):
+        require_utc(datetime(2026, 7, 1, 14, tzinfo=timezone(timedelta(hours=2))), "end")
