@@ -1,0 +1,123 @@
+"""Grouping observations into Europe/Madrid buckets and averaging each bucket."""
+
+import math
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, time, timedelta
+from operator import attrgetter
+from typing import Final, assert_never
+
+import pandas as pd
+
+from aemet_weather.domain.models import Aggregation, Field, Observation
+from aemet_weather.domain.ranges import TimeRange
+from aemet_weather.domain.time_rules import MADRID, to_local
+
+_ONE_HOUR: Final = timedelta(hours=1)
+_DECIMALS: Final = 2
+
+
+@dataclass(frozen=True, slots=True)
+class DataPoint:
+    """One row of a station's series: a Europe/Madrid time and the requested values.
+
+    For aggregated series `at` is the bucket's start; for `none` it is the
+    observation time.
+    """
+
+    at: datetime
+    values: Mapping[Field, float | None]
+
+
+def aggregate(
+    observations: Iterable[Observation],
+    period: TimeRange,
+    aggregation: Aggregation,
+    fields: Sequence[Field],
+) -> list[DataPoint]:
+    """Build one station's series over `period`.
+
+    Aggregated series contain every bucket that overlaps the period, including
+    empty ones, so gaps stay visible. Edge buckets may be partial and are still
+    labelled with their start. Means ignore missing values and are rounded to
+    two decimals; raw values are passed through as they are.
+    """
+    selected = sorted(period.select(observations), key=attrgetter("observed_at"))
+    match aggregation:
+        case Aggregation.NONE:
+            return [
+                DataPoint(to_local(o.observed_at), {field: o.value(field) for field in fields})
+                for o in selected
+            ]
+        case Aggregation.HOURLY:
+            starts = _hour_starts(period)
+        case Aggregation.DAILY:
+            starts = _midnights(period, first=_date_of, step=_next_day)
+        case Aggregation.MONTHLY:
+            starts = _midnights(period, first=_first_of_month, step=_next_month)
+        case _:
+            assert_never(aggregation)
+    return _bucket_means(selected, starts, fields)
+
+
+def _hour_starts(period: TimeRange) -> list[datetime]:
+    # Madrid's offsets are whole hours, so every local hour is a UTC hour. Stepping
+    # in UTC also gives both 02:00 hours on the day clocks go back and none on the
+    # day they go forward. (Adding an hour to a Madrid time would step wall time.)
+    first = period.start.replace(minute=0, second=0, microsecond=0)
+    count = math.ceil((period.end - first) / _ONE_HOUR)
+    return [to_local(first + i * _ONE_HOUR) for i in range(count)]
+
+
+def _midnights(
+    period: TimeRange, first: Callable[[date], date], step: Callable[[date], date]
+) -> list[datetime]:
+    """Local midnights of the calendar buckets overlapping `period`.
+
+    Midnight exists exactly once on every Madrid day (clocks change at 02:00 and
+    03:00), so attaching the zone to a local midnight is never ambiguous.
+    """
+    day = first(to_local(period.start).date())
+    starts: list[datetime] = []
+    while (start := datetime.combine(day, time(), tzinfo=MADRID)) < period.end:
+        starts.append(start)
+        day = step(day)
+    return starts
+
+
+def _date_of(day: date) -> date:
+    return day
+
+
+def _next_day(day: date) -> date:
+    return day + timedelta(days=1)
+
+
+def _first_of_month(day: date) -> date:
+    return day.replace(day=1)
+
+
+def _next_month(day: date) -> date:
+    return date(day.year + day.month // 12, day.month % 12 + 1, 1)
+
+
+def _bucket_means(
+    observations: Sequence[Observation], starts: Sequence[datetime], fields: Sequence[Field]
+) -> list[DataPoint]:
+    """Average each field per bucket. `observations` must lie within the buckets."""
+    values = pd.DataFrame(
+        {field: [o.value(field) for o in observations] for field in fields}, dtype="float64"
+    )
+    bucket_starts = pd.DatetimeIndex([start.astimezone(UTC) for start in starts], tz=UTC)
+    observed_at = pd.DatetimeIndex([o.observed_at for o in observations], tz=UTC)
+    # Each observation belongs to the last bucket starting at or before it.
+    bucket = bucket_starts.searchsorted(observed_at, side="right") - 1
+    means = values.groupby(bucket).mean().reindex(range(len(starts)))
+    return [
+        DataPoint(start, {field: _rounded(mean) for field, mean in zip(fields, row, strict=True)})
+        for start, row in zip(starts, means.to_numpy(), strict=True)
+    ]
+
+
+def _rounded(mean: float) -> float | None:
+    return None if math.isnan(mean) else round(float(mean), _DECIMALS)

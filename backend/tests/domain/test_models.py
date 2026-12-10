@@ -92,3 +92,19 @@ def test_resolve_fields_drops_duplicates() -> None:
         Field.PRESSURE,
         Field.TEMPERATURE,
     )
+
+
+@pytest.mark.parametrize(
+    ("field", "expected"),
+    [(Field.TEMPERATURE, -1.4), (Field.PRESSURE, None), (Field.WIND_SPEED, 6.1)],
+)
+def test_observation_value_reads_one_field(field: Field, expected: float | None) -> None:
+    observation = Observation(
+        station_id="89064",
+        observed_at=OBSERVED_AT,
+        temperature=-1.4,
+        pressure=None,
+        wind_speed=6.1,
+    )
+
+    assert observation.value(field) == expected

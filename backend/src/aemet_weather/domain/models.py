@@ -4,6 +4,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
+from typing import assert_never
 
 from aemet_weather.domain.time_rules import require_utc
 
@@ -50,6 +51,17 @@ class Observation:
         if not self.station_id:
             raise ValueError("station_id must not be empty")
         require_utc(self.observed_at, "observed_at")
+
+    def value(self, field: Field) -> float | None:
+        match field:
+            case Field.TEMPERATURE:
+                return self.temperature
+            case Field.PRESSURE:
+                return self.pressure
+            case Field.WIND_SPEED:
+                return self.wind_speed
+            case _:
+                assert_never(field)
 
 
 def resolve_fields(requested: Iterable[Field]) -> tuple[Field, ...]:
