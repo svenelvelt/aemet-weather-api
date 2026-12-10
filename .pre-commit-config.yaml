@@ -2,8 +2,11 @@ repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0
     hooks:
+      # Recorded AEMET responses must stay byte for byte as received.
       - id: trailing-whitespace
+        exclude: ^backend/tests/fixtures/aemet/.*\.json$
       - id: end-of-file-fixer
+        exclude: ^backend/tests/fixtures/aemet/.*\.json$
       - id: check-yaml
       - id: check-toml
       - id: check-added-large-files
