@@ -19,6 +19,7 @@ from tests.domain.builders import utc
         pytest.param("2026-07-01T14:00:00Z", utc(2026, 7, 1, 14), id="Z is UTC"),
         pytest.param("2026-07-01T14:00:00", utc(2026, 7, 1, 12), id="naive in summer"),
         pytest.param("2026-01-15T14:00:00", utc(2026, 1, 15, 13), id="naive in winter"),
+        pytest.param("2026-01-15T23:59:00", utc(2026, 1, 15, 22, 59), id="last hour of the day"),
         pytest.param(
             "2026-10-25T02:30:00", utc(2026, 10, 25, 0, 30), id="repeated hour reads as first"
         ),

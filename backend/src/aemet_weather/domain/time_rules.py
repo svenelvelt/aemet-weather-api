@@ -11,9 +11,12 @@ MADRID: Final = ZoneInfo("Europe/Madrid")
 # lenient: it also takes date-only values (read as midnight), partial times,
 # week dates, the compact form and offsets without a colon. So the pattern fixes
 # the shape and fromisoformat checks the values. [0-9] rather than \d, which also
-# matches non-ASCII digits, so the pattern alone states what is accepted.
+# matches non-ASCII digits, so the pattern alone states what is accepted. The hour
+# is limited to 00-23 here because Python 3.14's fromisoformat reads 24:00:00 as
+# the next midnight, while 3.13 rejects it; the API must not depend on the version.
 _DATETIME_PATTERN: Final = re.compile(
-    r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:Z|[+-][0-9]{2}:[0-9]{2})?"
+    r"[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-9]{2}:[0-9]{2}"
+    r"(?:Z|[+-][0-9]{2}:[0-9]{2})?"
 )
 _EXPECTED_FORMAT: Final = "YYYY-MM-DDTHH:MM:SS, optionally followed by Z or ±HH:MM"
 
@@ -39,7 +42,7 @@ def parse_instant(text: str) -> datetime:
         raise InvalidDatetimeError(text)
     try:
         parsed = datetime.fromisoformat(text)
-    except ValueError as error:  # impossible dates, hour 24, offsets beyond ±24h
+    except ValueError as error:  # impossible dates and offsets beyond ±24h
         raise InvalidDatetimeError(text) from error
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=MADRID)
