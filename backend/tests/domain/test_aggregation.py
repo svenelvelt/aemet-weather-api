@@ -1,3 +1,4 @@
+import math
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
@@ -6,9 +7,7 @@ import pytest
 from aemet_weather.domain.aggregation import DataPoint, aggregate
 from aemet_weather.domain.models import Aggregation, Field, Observation
 from aemet_weather.domain.ranges import TimeRange
-
-TEN_MINUTES = timedelta(minutes=10)
-ALL_FIELDS = (Field.TEMPERATURE, Field.PRESSURE, Field.WIND_SPEED)
+from tests.domain.builders import ALL_FIELDS, TEN_MINUTES, observation, utc
 
 # The brief's days, as UTC instants of local midnight to local midnight.
 FALL_BACK_DAY = TimeRange(
@@ -17,19 +16,6 @@ FALL_BACK_DAY = TimeRange(
 SPRING_FORWARD_DAY = TimeRange(
     datetime(2026, 3, 28, 23, tzinfo=UTC), datetime(2026, 3, 29, 22, tzinfo=UTC)
 )
-
-
-def utc(year: int, month: int, day: int, hour: int = 0, minute: int = 0) -> datetime:
-    return datetime(year, month, day, hour, minute, tzinfo=UTC)
-
-
-def observation(
-    observed_at: datetime,
-    temperature: float | None = None,
-    pressure: float | None = None,
-    wind_speed: float | None = None,
-) -> Observation:
-    return Observation("89064", observed_at, temperature, pressure, wind_speed)
 
 
 def every_ten_minutes(
@@ -304,3 +290,18 @@ def test_every_label_is_in_madrid_time(aggregation: Aggregation) -> None:
 
     assert points
     assert {str(point.at.tzinfo) for point in points} == {"Europe/Madrid"}
+
+
+def test_a_mean_that_rounds_to_zero_is_never_negative_zero() -> None:
+    period = TimeRange(utc(2026, 1, 15, 10), utc(2026, 1, 15, 11))
+
+    [point] = aggregate(
+        [observation(utc(2026, 1, 15, 10), temperature=-0.004)],
+        period,
+        Aggregation.HOURLY,
+        ALL_FIELDS,
+    )
+
+    value = point.values[Field.TEMPERATURE]
+    assert value == 0.0
+    assert math.copysign(1.0, value) == 1.0  # -0.0 == 0.0 is true, so check the sign itself

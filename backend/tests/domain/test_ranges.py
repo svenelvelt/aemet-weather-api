@@ -2,22 +2,11 @@ from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 
-from aemet_weather.domain.models import Observation
 from aemet_weather.domain.ranges import InvalidRangeError, TimeRange
+from tests.domain.builders import TEN_MINUTES, observation
 
 START = datetime(2026, 10, 24, 22, 0, tzinfo=UTC)
 END = datetime(2026, 10, 25, 23, 0, tzinfo=UTC)
-TEN_MINUTES = timedelta(minutes=10)
-
-
-def observation_at(observed_at: datetime) -> Observation:
-    return Observation(
-        station_id="89064",
-        observed_at=observed_at,
-        temperature=-1.0,
-        pressure=990.0,
-        wind_speed=5.0,
-    )
 
 
 @pytest.mark.parametrize(
@@ -37,14 +26,14 @@ def test_contains_is_half_open(instant: datetime, expected: bool) -> None:
 def test_select_keeps_only_observations_inside_the_range_in_order() -> None:
     times = [START - TEN_MINUTES, START, START + TEN_MINUTES, END - TEN_MINUTES, END]
 
-    selected = TimeRange(START, END).select(observation_at(t) for t in times)
+    selected = TimeRange(START, END).select(observation(t) for t in times)
 
     assert [o.observed_at for o in selected] == times[1:4]
 
 
 def test_adjacent_ranges_never_select_the_same_observation() -> None:
     middle = START + timedelta(hours=12)
-    observations = [observation_at(START + i * TEN_MINUTES) for i in range(25 * 6)]
+    observations = [observation(START + i * TEN_MINUTES) for i in range(25 * 6)]
 
     first = TimeRange(START, middle).select(observations)
     second = TimeRange(middle, END).select(observations)

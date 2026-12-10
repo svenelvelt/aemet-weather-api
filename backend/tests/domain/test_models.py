@@ -1,3 +1,4 @@
+import math
 from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
@@ -108,3 +109,13 @@ def test_observation_value_reads_one_field(field: Field, expected: float | None)
     )
 
     assert observation.value(field) == expected
+
+
+@pytest.mark.parametrize("bad", [math.nan, math.inf, -math.inf])
+@pytest.mark.parametrize("field", list(Field))
+def test_observation_rejects_a_reading_that_is_not_finite(field: Field, bad: float) -> None:
+    readings: dict[str, float | None] = {f.value: None for f in Field}
+    readings[field.value] = bad
+
+    with pytest.raises(ValueError, match=rf"{field.value} must be a finite number or None"):
+        Observation(station_id="89064", observed_at=OBSERVED_AT, **readings)

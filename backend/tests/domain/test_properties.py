@@ -15,8 +15,8 @@ from aemet_weather.domain.aggregation import DataPoint, aggregate
 from aemet_weather.domain.models import Aggregation, Field, Observation
 from aemet_weather.domain.ranges import TimeRange
 from aemet_weather.domain.time_rules import MADRID, parse_instant, to_local
+from tests.domain.builders import ALL_FIELDS, TEN_MINUTES
 
-ALL_FIELDS = tuple(Field)
 ONE_HOUR = timedelta(hours=1)
 FALL_BACK_2026 = date(2026, 10, 25)
 SPRING_FORWARD_2026 = date(2026, 3, 29)
@@ -162,12 +162,12 @@ readings = st.one_of(st.none(), st.floats(min_value=-90, max_value=1100, allow_n
 def observations_around(draw: st.DrawFn, period: TimeRange) -> list[Observation]:
     """Observations on the 10-minute grid, inside the period and a day either side."""
     first = (period.start - timedelta(days=1)).replace(minute=0, second=0)
-    slots = int((period.end + timedelta(days=1) - first) // timedelta(minutes=10))
+    slots = int((period.end + timedelta(days=1) - first) // TEN_MINUTES)
     picked = draw(st.sets(st.integers(0, slots - 1), max_size=60))
     return [
         Observation(
             "89064",
-            first + slot * timedelta(minutes=10),
+            first + slot * TEN_MINUTES,
             draw(readings),
             draw(readings),
             draw(readings),

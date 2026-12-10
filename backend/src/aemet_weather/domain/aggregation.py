@@ -52,9 +52,9 @@ def aggregate(
         case Aggregation.HOURLY:
             starts = _hour_starts(period)
         case Aggregation.DAILY:
-            starts = _midnights(period, first=_date_of, step=_next_day)
+            starts = _midnights(_local_date(period.start), _next_day, period.end)
         case Aggregation.MONTHLY:
-            starts = _midnights(period, first=_first_of_month, step=_next_month)
+            starts = _midnights(_local_date(period.start).replace(day=1), _next_month, period.end)
         case _:
             assert_never(aggregation)
     return _bucket_means(selected, starts, fields)
@@ -69,32 +69,26 @@ def _hour_starts(period: TimeRange) -> list[datetime]:
     return [to_local(first + i * _ONE_HOUR) for i in range(count)]
 
 
-def _midnights(
-    period: TimeRange, first: Callable[[date], date], step: Callable[[date], date]
-) -> list[datetime]:
-    """Local midnights of the calendar buckets overlapping `period`.
+def _midnights(first: date, step: Callable[[date], date], end: datetime) -> list[datetime]:
+    """Local midnights from `first`, advanced by `step`, while before `end`.
 
     Midnight exists exactly once on every Madrid day (clocks change at 02:00 and
     03:00), so attaching the zone to a local midnight is never ambiguous.
     """
-    day = first(to_local(period.start).date())
+    day = first
     starts: list[datetime] = []
-    while (start := datetime.combine(day, time(), tzinfo=MADRID)) < period.end:
+    while (start := datetime.combine(day, time(), tzinfo=MADRID)) < end:
         starts.append(start)
         day = step(day)
     return starts
 
 
-def _date_of(day: date) -> date:
-    return day
+def _local_date(instant: datetime) -> date:
+    return to_local(instant).date()
 
 
 def _next_day(day: date) -> date:
     return day + timedelta(days=1)
-
-
-def _first_of_month(day: date) -> date:
-    return day.replace(day=1)
 
 
 def _next_month(day: date) -> date:
@@ -120,4 +114,7 @@ def _bucket_means(
 
 
 def _rounded(mean: float) -> float | None:
-    return None if math.isnan(mean) else round(float(mean), _DECIMALS)
+    if math.isnan(mean):
+        return None
+    # A small negative mean rounds to -0.0; `or` turns it into 0.0 for the output.
+    return round(float(mean), _DECIMALS) or 0.0

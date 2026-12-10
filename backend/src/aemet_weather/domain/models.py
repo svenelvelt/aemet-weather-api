@@ -1,5 +1,6 @@
 """Core value types shared by every layer."""
 
+import math
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
@@ -38,7 +39,8 @@ class Station:
 class Observation:
     """One 10-minute measurement of a station.
 
-    `observed_at` must be in UTC; a naive or local time here is a bug upstream.
+    `observed_at` must be in UTC, and a missing reading is `None`, never NaN.
+    Anything else here is a bug upstream (NaN would also not be valid JSON).
     """
 
     station_id: str
@@ -51,6 +53,10 @@ class Observation:
         if not self.station_id:
             raise ValueError("station_id must not be empty")
         require_utc(self.observed_at, "observed_at")
+        for field in Field:
+            reading = self.value(field)
+            if reading is not None and not math.isfinite(reading):
+                raise ValueError(f"{field} must be a finite number or None, got {reading}")
 
     def value(self, field: Field) -> float | None:
         match field:

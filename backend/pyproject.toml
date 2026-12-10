@@ -4,15 +4,15 @@ version = "0.1.0"
 description = "Web API for AEMET Antarctic weather observations, with DST-correct aggregation in Europe/Madrid time."
 requires-python = ">=3.13"
 dependencies = [
-    "pandas>=3.1.2",
+    "pandas>=3.1",
     "tzdata>=2026.6",
 ]
 
 [dependency-groups]
 dev = [
-    "hypothesis>=6.170.40",
+    "hypothesis>=6.170",
     "mypy>=2.4",
-    "pandas-stubs>=3.1.2.261202",
+    "pandas-stubs>=3.1",
     "pytest>=9.2",
     "pytest-cov>=7.1",
     "ruff>=0.17",
