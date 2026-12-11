@@ -228,7 +228,7 @@ async def test_network_failures_on_either_step_are_unavailable(
     ("error", "retryable"),
     [
         (AemetUnavailableError, True),
-        (AemetRateLimitedError, True),
+        (AemetRateLimitedError, False),
         (AemetDataExpiredError, True),
         (AemetAuthError, False),
         (AemetBadRequestError, False),

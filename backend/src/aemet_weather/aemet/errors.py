@@ -20,9 +20,11 @@ class AemetUnavailableError(AemetError):
 
 
 class AemetRateLimitedError(AemetError):
-    """AEMET rejected the call because its request quota was used up."""
+    """AEMET rejected the call because its request quota was used up.
 
-    retryable = True
+    Not retryable: the quota resets on the clock minute, so a retry seconds
+    later is refused again, and refused calls still count against the quota.
+    """
 
 
 class AemetDataExpiredError(AemetError):
