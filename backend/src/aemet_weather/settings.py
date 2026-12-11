@@ -54,6 +54,9 @@ class Settings(BaseSettings):
     refresh_old_empty_seconds: PositiveInt = 604_800
     empty_final_after_days: PositiveInt = 730
 
+    max_range_days_raw: PositiveInt = 31
+    max_range_days_aggregated: PositiveInt = 3653
+
     max_upstream_calls_per_request: PositiveInt = 10
     request_fetch_deadline_seconds: PositiveFloat = 20
 

@@ -12,6 +12,8 @@ from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from aemet_weather import __version__
 from aemet_weather.aemet.client import AemetClient
 from aemet_weather.api.dependencies import Resources
+from aemet_weather.api.errors import add_error_handlers
+from aemet_weather.api.routes import router
 from aemet_weather.ports import is_outage, is_retryable
 from aemet_weather.resilience.circuit_breaker import CircuitBreaker
 from aemet_weather.resilience.retry import RetryPolicy
@@ -28,6 +30,8 @@ _RATE_LIMIT_WINDOW: Final = timedelta(minutes=1)
 def create_app(settings: Settings) -> FastAPI:
     app = FastAPI(title="AEMET Antarctic weather", version=__version__, lifespan=_lifespan)
     app.state.settings = settings
+    app.include_router(router)
+    add_error_handlers(app)
     return app
 
 
