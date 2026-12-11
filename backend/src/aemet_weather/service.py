@@ -314,12 +314,14 @@ class WeatherService:
     # --- Reading ----------------------------------------------------------------------------
 
     async def _series(self, station: Station, query: WeatherQuery) -> StationSeries:
-        """Read one station's stored readings for the period and aggregate them."""
+        """Read one station's stored readings for the period and aggregate them.
+
+        The name is the catalogue's, the same for every request; the source's own
+        name for the station is kept with each stored month.
+        """
         observations = await self._store.observations(station.id, query.period)
-        chunks = await self._store.chunks(station.id, query.period)
-        name = _newest_name(chunks.values()) or station.name
         points = aggregate(observations, query.period, query.aggregation, query.fields)
-        return StationSeries(station.id, name, points)
+        return StationSeries(station.id, station.name, points)
 
 
 def _loaded(load: MonthLoad, outcomes: Mapping[MonthLoad, Exception | None]) -> bool:
@@ -365,15 +367,6 @@ def _caller_error(errors: Sequence[Exception], default_wait: timedelta) -> Weath
         if isinstance(error, CircuitOpenError | NoCallSlotError):
             waits.append(error.retry_after)
     return UpstreamUnavailableError(max(waits, default=default_wait))
-
-
-def _newest_name(chunks: Iterable[Chunk]) -> str | None:
-    """The station name the source gave most recently, if it gave one."""
-    named = [chunk for chunk in chunks if chunk.station_name]
-    if not named:
-        return None
-    newest = max(named, key=lambda chunk: chunk.fetched_at)
-    return newest.station_name
 
 
 def _since(started: float) -> timedelta:

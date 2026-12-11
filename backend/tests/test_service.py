@@ -166,9 +166,7 @@ async def test_a_month_without_data_is_stored_as_empty_and_served_as_no_data() -
     assert [outcome for _, outcome, _ in setup.limiter.recorded] == ["empty"]
 
 
-async def test_stations_keep_their_order_and_their_name_comes_from_the_source_if_it_gave_one() -> (
-    None
-):
+async def test_stations_keep_their_order_and_their_catalogue_name() -> None:
     setup = Setup()
     setup.source.returns(JCI.id, MARCH.start, readings(JCI, MARCH), station_name="JCI Estacion")
 
@@ -176,7 +174,7 @@ async def test_stations_keep_their_order_and_their_name_comes_from_the_source_if
 
     assert [(s.station_id, s.station_name) for s in report.series] == [
         ("89070", "Gabriel de Castilla"),
-        ("89064", "JCI Estacion"),
+        ("89064", "Juan Carlos I"),
     ]
 
 
