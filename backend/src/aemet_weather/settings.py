@@ -66,6 +66,10 @@ class Settings(BaseSettings):
     # JSON lines for containers (log collectors parse them); text is easier to read locally.
     log_format: Literal["text", "json"] = "text"
 
+    # Tracing; where spans go is set by the standard OTEL_EXPORTER_OTLP_* variables.
+    otel_enabled: bool = False
+    otel_service_name: str = "aemet-weather-api"
+
     @field_validator("stations")
     @classmethod
     def _check_station_catalogue(

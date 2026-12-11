@@ -8,6 +8,11 @@ dependencies = [
     "asyncpg>=0.32",
     "fastapi>=0.167.0",
     "httpx>=0.29",
+    "opentelemetry-exporter-otlp-proto-http>=1.46.1",
+    "opentelemetry-instrumentation-fastapi>=0.67b1",
+    "opentelemetry-instrumentation-httpx>=0.67b1",
+    "opentelemetry-instrumentation-sqlalchemy>=0.67b1",
+    "opentelemetry-sdk>=1.46.1",
     "pandas>=3.1",
     "pydantic>=2.14",
     "pydantic-settings>=2.16.4",
@@ -69,6 +74,8 @@ python_version = "3.13"
 strict = true
 plugins = ["pydantic.mypy"]
 files = ["src", "tests", "migrations"]
+# Its instrumentor's constructor has no annotations; our own code stays fully checked.
+untyped_calls_exclude = ["opentelemetry.instrumentation.sqlalchemy"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

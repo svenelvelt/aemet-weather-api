@@ -2,6 +2,7 @@ import logging
 
 import pytest
 from fastapi import FastAPI, Request
+from opentelemetry.sdk.trace import TracerProvider
 from pydantic import SecretStr
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -51,6 +52,22 @@ def test_the_app_says_what_it_is() -> None:
     app = create_app(settings())
 
     assert (app.title, app.version) == ("AEMET Antarctic weather", __version__)
+
+
+@pytest.mark.usefixtures("restored_logging")
+def test_tracing_is_off_unless_the_environment_turns_it_on(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("AEMET_API_KEY", "test-key")
+    monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://u:pw@localhost:9/nothing")
+
+    untraced = app_from_environment()
+    monkeypatch.setenv("OTEL_ENABLED", "true")
+    traced = app_from_environment()
+
+    assert untraced.state.tracing is None
+    assert isinstance(traced.state.tracing, TracerProvider)
+    traced.state.tracing.shutdown()
 
 
 @pytest.mark.usefixtures("restored_logging")
