@@ -11,6 +11,7 @@ error's `retryable` flag.
 
 import logging
 import time
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from http import HTTPStatus
 from typing import Final
@@ -37,6 +38,19 @@ DEFAULT_BASE_URL: Final = "https://opendata.aemet.es/opendata"
 _ONE_SECOND: Final = timedelta(seconds=1)
 # AEMET refuses ranges over one month (estado 400) and still counts the call.
 _LONGEST_PERIOD: Final = timedelta(days=31)
+# Calls AEMET still allows on this endpoint in the current minute.
+_QUOTA_HEADER: Final = "Remaining-request-endpoint"
+
+
+@dataclass(frozen=True, slots=True)
+class FetchResult:
+    """The station's data, and how many calls AEMET still allows this minute.
+
+    `remaining_quota` is None when AEMET didn't say (or said something unreadable).
+    """
+
+    data: StationData
+    remaining_quota: int | None
 
 
 class _Envelope(BaseModel):
@@ -67,7 +81,7 @@ class AemetClient:
         self._api_key = api_key
         self._base_url = base_url.rstrip("/")
 
-    async def fetch(self, station_id: str, period: TimeRange) -> StationData:
+    async def fetch(self, station_id: str, period: TimeRange) -> FetchResult:
         """Return the station's observations within `period` (half-open, UTC).
 
         A period without data gives an empty result, not an error. A period over
@@ -78,16 +92,17 @@ class AemetClient:
                 "AEMET serves at most 31 days per call, "
                 f"got {period.start.isoformat()} to {period.end.isoformat()}"
             )
-        index = await self._index(station_id, period)
+        index, remaining_quota = await self._index(station_id, period)
         if index.estado == HTTPStatus.NOT_FOUND:
-            return StationData(station_name=None, observations=[])
+            return FetchResult(StationData(station_name=None, observations=[]), remaining_quota)
         if index.datos is None:
             raise AemetInvalidResponseError(f"AEMET gave no datos link for station {station_id}")
         data = await self._download(index.datos, station_id)
         # AEMET's range includes both ends; keep ours half-open even if it sends more.
-        return StationData(data.station_name, period.select(data.observations))
+        selected = StationData(data.station_name, period.select(data.observations))
+        return FetchResult(selected, remaining_quota)
 
-    async def _index(self, station_id: str, period: TimeRange) -> _Envelope:
+    async def _index(self, station_id: str, period: TimeRange) -> tuple[_Envelope, int | None]:
         """Step one: ask for the records, get a `datos` link (or 404: no data)."""
         # AEMET includes both ends, so stop one second before our exclusive end.
         url = (
@@ -99,18 +114,19 @@ class AemetClient:
         started = time.perf_counter()
         response = await self._get(url, headers={"api_key": self._api_key.get_secret_value()})
         envelope = _parse_envelope(read_json(response.content))
+        remaining_quota = _remaining_quota(response.headers.get(_QUOTA_HEADER))
         logger.info(
             "AEMET index %s %s..%s: estado=%s remaining=%s in %.0f ms",
             station_id,
             period.start.isoformat(),
             period.end.isoformat(),
             envelope.estado,
-            response.headers.get("Remaining-request-endpoint", "?"),
+            "?" if remaining_quota is None else remaining_quota,
             (time.perf_counter() - started) * 1000,
         )
         if envelope.estado not in {HTTPStatus.OK, HTTPStatus.NOT_FOUND}:
             raise _error_for(envelope, station_id)
-        return envelope
+        return envelope, remaining_quota
 
     async def _download(self, datos_url: str, station_id: str) -> StationData:
         """Step two: fetch the records from the signed link (no key needed)."""
@@ -145,6 +161,16 @@ class AemetClient:
 
 def _aemet_time(instant: datetime) -> str:
     return instant.strftime("%Y-%m-%dT%H:%M:%SUTC")
+
+
+def _remaining_quota(header: str | None) -> int | None:
+    """The quota header as a count, or None when it is missing or unreadable."""
+    if header is None:
+        return None
+    if header.isdecimal():
+        return int(header)
+    logger.warning("AEMET sent an unreadable %s header: %r", _QUOTA_HEADER, header)
+    return None
 
 
 def _parse_envelope(raw: object) -> _Envelope:
