@@ -2,7 +2,6 @@
 
 import json
 import math
-from dataclasses import dataclass
 from datetime import UTC
 from typing import Annotated, Final
 
@@ -59,17 +58,6 @@ class _Record(BaseModel):
 _RECORDS: Final = TypeAdapter(list[_Record])
 
 
-@dataclass(frozen=True, slots=True)
-class StationData:
-    """What one AEMET download says about a station.
-
-    `station_name` is AEMET's `nombre`, or None when there were no records.
-    """
-
-    station_name: str | None
-    observations: list[Observation]
-
-
 def read_json(payload: bytes) -> object:
     """Decode an AEMET body as declared (ISO-8859-15) and parse it as JSON."""
     try:
@@ -80,8 +68,11 @@ def read_json(payload: bytes) -> object:
         ) from error
 
 
-def parse_records(raw: object, station_id: str) -> StationData:
+def parse_records(raw: object, station_id: str) -> tuple[str | None, list[Observation]]:
     """Turn a parsed `datos` download for `station_id` into observations in UTC.
+
+    Returns the station's name as AEMET gives it (`nombre`; None when there are
+    no records) and the observations.
 
     Raises AemetInvalidResponseError for anything that is not a list of records
     for that station.
@@ -96,16 +87,15 @@ def parse_records(raw: object, station_id: str) -> StationData:
         raise AemetInvalidResponseError(
             f"AEMET data for station {station_id} contains stations {sorted(foreign)}"
         )
-    return StationData(
-        station_name=records[0].nombre if records else None,
-        observations=[
-            Observation(
-                station_id=station_id,
-                observed_at=r.fhora.astimezone(UTC),
-                temperature=r.temp,
-                pressure=r.pres,
-                wind_speed=r.vel,
-            )
-            for r in records
-        ],
-    )
+    station_name = records[0].nombre if records else None
+    observations = [
+        Observation(
+            station_id=station_id,
+            observed_at=r.fhora.astimezone(UTC),
+            temperature=r.temp,
+            pressure=r.pres,
+            wind_speed=r.vel,
+        )
+        for r in records
+    ]
+    return station_name, observations

@@ -4,7 +4,8 @@ from typing import Any
 import pytest
 
 from aemet_weather.aemet.errors import AemetInvalidResponseError
-from aemet_weather.aemet.records import ENCODING, StationData, parse_records, read_json
+from aemet_weather.aemet.records import ENCODING, parse_records, read_json
+from aemet_weather.domain.models import Observation
 from tests.builders import aemet_fixture, utc
 
 
@@ -27,7 +28,7 @@ def payload(*records: dict[str, Any]) -> bytes:
     return json.dumps(list(records), ensure_ascii=False).encode(ENCODING)
 
 
-def parse(body: bytes, station_id: str = "89064") -> StationData:
+def parse(body: bytes, station_id: str = "89064") -> tuple[str | None, list[Observation]]:
     return parse_records(read_json(body), station_id)
 
 
@@ -35,11 +36,11 @@ def parse(body: bytes, station_id: str = "89064") -> StationData:
 
 
 def test_the_recorded_day_becomes_145_utc_observations() -> None:
-    data = parse(aemet_fixture("datos_89064_2025-01-15.json"))
+    station_name, observations = parse(aemet_fixture("datos_89064_2025-01-15.json"))
 
-    assert data.station_name == "JCI Estacion meteorologica"
-    assert len(data.observations) == 145
-    first, last = data.observations[0], data.observations[-1]
+    assert station_name == "JCI Estacion meteorologica"
+    assert len(observations) == 145
+    first, last = observations[0], observations[-1]
     assert first.station_id == "89064"
     assert first.observed_at == utc(2025, 1, 15)
     assert (first.temperature, first.pressure, first.wind_speed) == (2.3, 977.0, 4.7)
@@ -59,14 +60,14 @@ def test_the_recorded_day_becomes_145_utc_observations() -> None:
     ],
 )
 def test_a_missing_reading_becomes_none(raw: dict[str, Any]) -> None:
-    [observation] = parse(payload(raw)).observations
+    _, [observation] = parse(payload(raw))
 
     assert observation.temperature is None
     assert observation.pressure == 977.0
 
 
 def test_a_whole_number_reading_becomes_a_float() -> None:
-    [observation] = parse(payload(record(pres=977))).observations
+    _, [observation] = parse(payload(record(pres=977)))
 
     assert observation.pressure == 977.0
     assert isinstance(observation.pressure, float)
@@ -75,16 +76,13 @@ def test_a_whole_number_reading_becomes_a_float() -> None:
 def test_text_is_decoded_as_iso_8859_15() -> None:
     raw = record(nombre="Estación Gabriel de Castilla", identificacion="89070")
 
-    data = parse(payload(raw), "89070")
+    station_name, _ = parse(payload(raw), "89070")
 
-    assert data.station_name == "Estación Gabriel de Castilla"
+    assert station_name == "Estación Gabriel de Castilla"
 
 
 def test_an_empty_list_has_no_observations_and_no_name() -> None:
-    data = parse(b"[]")
-
-    assert data.observations == []
-    assert data.station_name is None
+    assert parse(b"[]") == (None, [])
 
 
 # --- Responses we cannot trust ----------------------------------------------------------

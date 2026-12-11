@@ -1,0 +1,117 @@
+"""What every ObservationStore must do. Runs against each implementation."""
+
+from datetime import datetime
+
+import pytest
+
+from aemet_weather.domain.chunks import Chunk, ChunkStatus
+from aemet_weather.domain.models import Observation
+from aemet_weather.domain.ranges import TimeRange
+from aemet_weather.ports import ObservationStore
+from tests.builders import TEN_MINUTES, utc
+from tests.fakes import InMemoryStore
+
+pytestmark = pytest.mark.anyio
+
+JANUARY = TimeRange(utc(2025, 1, 1), utc(2025, 2, 1))
+FEBRUARY = TimeRange(utc(2025, 2, 1), utc(2025, 3, 1))
+FETCHED_AT = utc(2026, 12, 11, 9)
+
+
+@pytest.fixture(params=["memory"])
+def store(request: pytest.FixtureRequest) -> ObservationStore:
+    # Postgres joins the params later, so the fake and the real store pass the same tests.
+    return InMemoryStore()
+
+
+def reading(station_id: str, at: datetime, temperature: float = -1.0) -> Observation:
+    return Observation(station_id, at, temperature, 990.0, 5.0)
+
+
+def month_of_readings(station_id: str, month: TimeRange, count: int = 3) -> list[Observation]:
+    return [reading(station_id, month.start + i * TEN_MINUTES) for i in range(count)]
+
+
+def chunk_for(station_id: str, month: TimeRange, observations: list[Observation]) -> Chunk:
+    return Chunk(station_id, month.start, len(observations), FETCHED_AT, "JCI Estacion")
+
+
+async def save(store: ObservationStore, station_id: str, month: TimeRange, count: int = 3) -> None:
+    observations = month_of_readings(station_id, month, count)
+    await store.save_month(chunk_for(station_id, month, observations), observations)
+
+
+async def test_a_saved_month_reads_back_oldest_first(store: ObservationStore) -> None:
+    observations = month_of_readings("89064", JANUARY)
+    await store.save_month(chunk_for("89064", JANUARY, observations), list(reversed(observations)))
+
+    assert await store.observations("89064", JANUARY) == observations
+
+
+async def test_reading_keeps_the_period_half_open(store: ObservationStore) -> None:
+    await save(store, "89064", JANUARY, count=6)
+    start = JANUARY.start + TEN_MINUTES
+    end = JANUARY.start + 4 * TEN_MINUTES
+
+    result = await store.observations("89064", TimeRange(start, end))
+
+    assert [o.observed_at for o in result] == [start, start + TEN_MINUTES, start + 2 * TEN_MINUTES]
+
+
+async def test_reading_spans_months(store: ObservationStore) -> None:
+    await save(store, "89064", JANUARY)
+    await save(store, "89064", FEBRUARY)
+
+    result = await store.observations("89064", TimeRange(JANUARY.start, FEBRUARY.end))
+
+    assert len(result) == 6
+
+
+async def test_stations_are_kept_apart(store: ObservationStore) -> None:
+    await save(store, "89064", JANUARY, count=3)
+    await save(store, "89070", JANUARY, count=2)
+
+    assert len(await store.observations("89064", JANUARY)) == 3
+    assert set((await store.chunks("89070", JANUARY)).values()) == {
+        chunk_for("89070", JANUARY, month_of_readings("89070", JANUARY, 2))
+    }
+
+
+async def test_saving_a_month_again_updates_it(store: ObservationStore) -> None:
+    await save(store, "89064", JANUARY, count=3)
+    updated = [reading("89064", JANUARY.start + i * TEN_MINUTES, temperature=2.0) for i in range(4)]
+    chunk = Chunk("89064", JANUARY.start, 4, utc(2026, 12, 11, 15), "JCI Estacion")
+
+    await store.save_month(chunk, updated)
+
+    assert await store.observations("89064", JANUARY) == updated
+    assert await store.chunks("89064", JANUARY) == {JANUARY.start: chunk}
+
+
+async def test_an_empty_month_is_remembered(store: ObservationStore) -> None:
+    chunk = Chunk("89064", JANUARY.start, 0, FETCHED_AT)
+
+    await store.save_month(chunk, [])
+
+    assert await store.observations("89064", JANUARY) == []
+    stored = await store.chunks("89064", JANUARY)
+    assert stored[JANUARY.start].status is ChunkStatus.EMPTY
+
+
+async def test_chunks_are_the_stored_months_overlapping_the_period(
+    store: ObservationStore,
+) -> None:
+    await save(store, "89064", JANUARY)
+    await save(store, "89064", FEBRUARY)
+    end_of_january = TimeRange(utc(2025, 1, 31), utc(2025, 2, 1))
+
+    assert list(await store.chunks("89064", end_of_january)) == [JANUARY.start]
+    assert list(await store.chunks("89064", TimeRange(utc(2025, 1, 31), utc(2025, 2, 2)))) == [
+        JANUARY.start,
+        FEBRUARY.start,
+    ]
+
+
+async def test_months_never_saved_have_no_chunk(store: ObservationStore) -> None:
+    assert await store.chunks("89064", JANUARY) == {}
+    assert await store.observations("89064", JANUARY) == []

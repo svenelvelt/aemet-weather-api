@@ -57,12 +57,12 @@ async def test_fetch_follows_the_datos_link_and_returns_observations(
     aemet.get(INDEX_URL).respond(200, content=aemet_fixture("index_success.json"))
     aemet.get(DATOS_URL).respond(200, content=aemet_fixture("datos_89064_2025-01-15.json"))
 
-    data = (await client.fetch("89064", DAY)).data
+    result = await client.fetch("89064", DAY)
 
-    assert data.station_name == "JCI Estacion meteorologica"
+    assert result.station_name == "JCI Estacion meteorologica"
     # AEMET returned 145 records including 2025-01-16T00:00; the half-open period excludes it.
-    assert len(data.observations) == 144
-    assert data.observations[-1].observed_at == utc(2025, 1, 15, 23, 50)
+    assert len(result.observations) == 144
+    assert result.observations[-1].observed_at == utc(2025, 1, 15, 23, 50)
 
 
 async def test_the_key_goes_in_a_header_on_step_one_only(
@@ -85,10 +85,10 @@ async def test_no_data_is_an_empty_result_without_a_second_call(
     aemet.get(INDEX_URL).respond(200, content=aemet_fixture("index_no_data.json"))
     datos = aemet.get(DATOS_URL)
 
-    data = (await client.fetch("89064", DAY)).data
+    result = await client.fetch("89064", DAY)
 
-    assert data.observations == []
-    assert data.station_name is None
+    assert result.observations == []
+    assert result.station_name is None
     assert not datos.called
 
 
@@ -246,7 +246,7 @@ def test_each_error_says_whether_a_retry_can_help(error: type[AemetError], retry
 @pytest.mark.parametrize(
     "index_fixture", ["index_success.json", "index_no_data.json"], ids=["data", "no data"]
 )
-async def test_the_remaining_quota_comes_from_the_step_one_header(
+async def test_remaining_calls_come_from_the_step_one_header(
     aemet: respx.MockRouter, client: AemetClient, index_fixture: str
 ) -> None:
     aemet.get(INDEX_URL).respond(
@@ -262,19 +262,19 @@ async def test_the_remaining_quota_comes_from_the_step_one_header(
 
     result = await client.fetch("89064", DAY)
 
-    assert result.remaining_quota == 18
+    assert result.remaining_calls == 18
 
 
-async def test_a_missing_quota_header_gives_no_quota(
+async def test_a_missing_quota_header_gives_no_count(
     aemet: respx.MockRouter, client: AemetClient
 ) -> None:
     aemet.get(INDEX_URL).respond(200, content=aemet_fixture("index_no_data.json"))
 
-    assert (await client.fetch("89064", DAY)).remaining_quota is None
+    assert (await client.fetch("89064", DAY)).remaining_calls is None
 
 
 @pytest.mark.parametrize("value", ["", "many", "1.5", "-1"])
-async def test_an_unreadable_quota_header_gives_no_quota_and_a_warning(
+async def test_an_unreadable_quota_header_gives_no_count_and_a_warning(
     aemet: respx.MockRouter, client: AemetClient, caplog: pytest.LogCaptureFixture, value: str
 ) -> None:
     aemet.get(INDEX_URL).respond(
@@ -285,7 +285,7 @@ async def test_an_unreadable_quota_header_gives_no_quota_and_a_warning(
 
     result = await client.fetch("89064", DAY)
 
-    assert result.remaining_quota is None
+    assert result.remaining_calls is None
     warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
     assert warnings == [f"AEMET sent an unreadable Remaining-request-endpoint header: {value!r}"]
 

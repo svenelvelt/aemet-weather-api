@@ -11,7 +11,6 @@ error's `retryable` flag.
 
 import logging
 import time
-from dataclasses import dataclass
 from datetime import datetime, timedelta
 from http import HTTPStatus
 from typing import Final
@@ -29,8 +28,10 @@ from aemet_weather.aemet.errors import (
     AemetRateLimitedError,
     AemetUnavailableError,
 )
-from aemet_weather.aemet.records import StationData, parse_records, read_json
+from aemet_weather.aemet.records import parse_records, read_json
+from aemet_weather.domain.models import Observation
 from aemet_weather.domain.ranges import TimeRange
+from aemet_weather.ports import FetchResult
 
 logger = logging.getLogger(__name__)
 
@@ -40,17 +41,6 @@ _ONE_SECOND: Final = timedelta(seconds=1)
 _LONGEST_PERIOD: Final = timedelta(days=31)
 # Calls AEMET still allows on this endpoint in the current minute.
 _QUOTA_HEADER: Final = "Remaining-request-endpoint"
-
-
-@dataclass(frozen=True, slots=True)
-class FetchResult:
-    """The station's data, and how many calls AEMET still allows this minute.
-
-    `remaining_quota` is None when AEMET didn't say (or said something unreadable).
-    """
-
-    data: StationData
-    remaining_quota: int | None
 
 
 class _Envelope(BaseModel):
@@ -92,15 +82,14 @@ class AemetClient:
                 "AEMET serves at most 31 days per call, "
                 f"got {period.start.isoformat()} to {period.end.isoformat()}"
             )
-        index, remaining_quota = await self._index(station_id, period)
+        index, remaining_calls = await self._index(station_id, period)
         if index.estado == HTTPStatus.NOT_FOUND:
-            return FetchResult(StationData(station_name=None, observations=[]), remaining_quota)
+            return FetchResult(None, [], remaining_calls)
         if index.datos is None:
             raise AemetInvalidResponseError(f"AEMET gave no datos link for station {station_id}")
-        data = await self._download(index.datos, station_id)
+        station_name, observations = await self._download(index.datos, station_id)
         # AEMET's range includes both ends; keep ours half-open even if it sends more.
-        selected = StationData(data.station_name, period.select(data.observations))
-        return FetchResult(selected, remaining_quota)
+        return FetchResult(station_name, period.select(observations), remaining_calls)
 
     async def _index(self, station_id: str, period: TimeRange) -> tuple[_Envelope, int | None]:
         """Step one: ask for the records, get a `datos` link (or 404: no data)."""
@@ -114,21 +103,23 @@ class AemetClient:
         started = time.perf_counter()
         response = await self._get(url, headers={"api_key": self._api_key.get_secret_value()})
         envelope = _parse_envelope(read_json(response.content))
-        remaining_quota = _remaining_quota(response.headers.get(_QUOTA_HEADER))
+        remaining_calls = _remaining_calls(response.headers.get(_QUOTA_HEADER))
         logger.info(
             "AEMET index %s %s..%s: estado=%s remaining=%s in %.0f ms",
             station_id,
             period.start.isoformat(),
             period.end.isoformat(),
             envelope.estado,
-            "?" if remaining_quota is None else remaining_quota,
+            "?" if remaining_calls is None else remaining_calls,
             (time.perf_counter() - started) * 1000,
         )
         if envelope.estado not in {HTTPStatus.OK, HTTPStatus.NOT_FOUND}:
             raise _error_for(envelope, station_id)
-        return envelope, remaining_quota
+        return envelope, remaining_calls
 
-    async def _download(self, datos_url: str, station_id: str) -> StationData:
+    async def _download(
+        self, datos_url: str, station_id: str
+    ) -> tuple[str | None, list[Observation]]:
         """Step two: fetch the records from the signed link (no key needed)."""
         started = time.perf_counter()
         response = await self._get(datos_url)
@@ -138,14 +129,14 @@ class AemetClient:
             if envelope.estado == HTTPStatus.NOT_FOUND:
                 raise AemetDataExpiredError(f"AEMET datos link expired for station {station_id}")
             raise _error_for(envelope, station_id)
-        data = parse_records(raw, station_id)
+        station_name, observations = parse_records(raw, station_id)
         logger.info(
             "AEMET datos %s: %d records in %.0f ms",
             station_id,
-            len(data.observations),
+            len(observations),
             (time.perf_counter() - started) * 1000,
         )
-        return data
+        return station_name, observations
 
     async def _get(self, url: str, headers: dict[str, str] | None = None) -> httpx.Response:
         try:
@@ -163,7 +154,7 @@ def _aemet_time(instant: datetime) -> str:
     return instant.strftime("%Y-%m-%dT%H:%M:%SUTC")
 
 
-def _remaining_quota(header: str | None) -> int | None:
+def _remaining_calls(header: str | None) -> int | None:
     """The quota header as a count, or None when it is missing or unreadable."""
     if header is None:
         return None
