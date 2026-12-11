@@ -17,6 +17,7 @@ from aemet_weather.aemet.errors import (
     AemetUnavailableError,
 )
 from aemet_weather.domain.ranges import TimeRange
+from aemet_weather.ports import InvalidSourceResponseError, SourceError
 from tests.builders import aemet_fixture, utc
 
 pytestmark = pytest.mark.anyio
@@ -225,19 +226,25 @@ async def test_network_failures_on_either_step_are_unavailable(
 
 
 @pytest.mark.parametrize(
-    ("error", "retryable"),
+    ("error", "retryable", "outage"),
     [
-        (AemetUnavailableError, True),
-        (AemetRateLimitedError, False),
-        (AemetDataExpiredError, True),
-        (AemetAuthError, False),
-        (AemetBadRequestError, False),
-        (AemetInvalidResponseError, False),
+        (AemetUnavailableError, True, True),
+        (AemetRateLimitedError, False, True),
+        (AemetDataExpiredError, True, False),
+        (AemetAuthError, False, True),
+        (AemetBadRequestError, False, False),
+        (AemetInvalidResponseError, False, False),
     ],
 )
-def test_each_error_says_whether_a_retry_can_help(error: type[AemetError], retryable: bool) -> None:
-    assert issubclass(error, AemetError)
-    assert error.retryable is retryable
+def test_each_error_says_whether_a_retry_can_help_and_whether_it_is_an_outage(
+    error: type[AemetError], retryable: bool, outage: bool
+) -> None:
+    assert issubclass(error, SourceError)
+    assert (error.retryable, error.outage) == (retryable, outage)
+
+
+def test_an_unparseable_answer_is_the_generic_invalid_response() -> None:
+    assert issubclass(AemetInvalidResponseError, InvalidSourceResponseError)
 
 
 # --- Remaining quota ---------------------------------------------------------------------------

@@ -7,11 +7,26 @@ tests use small fakes instead. The service depends only on these interfaces.
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Protocol
+from typing import ClassVar, Protocol
 
 from aemet_weather.domain.chunks import Chunk
 from aemet_weather.domain.models import Observation
 from aemet_weather.domain.ranges import TimeRange
+
+
+class SourceError(Exception):
+    """Base for a source's failures, saying how the service should treat each.
+
+    `retryable`: a retry soon may succeed. `outage`: the source itself looks
+    down or is refusing us, so it counts towards opening the circuit.
+    """
+
+    retryable: ClassVar[bool] = False
+    outage: ClassVar[bool] = False
+
+
+class InvalidSourceResponseError(SourceError):
+    """The source answered with something that can't be parsed or trusted."""
 
 
 @dataclass(frozen=True, slots=True)
