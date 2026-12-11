@@ -1,5 +1,6 @@
 """Small in-memory stand-ins for the ports, for the service's unit tests."""
 
+import asyncio
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -45,10 +46,15 @@ class FakeSource:
     """An ObservationSource answering from a script, keyed by station and month start.
 
     A month without a scripted answer has no data. Every call is recorded.
+    While `hold` is set, calls wait for it, so tests can see calls overlap or
+    outlast a deadline; `most_at_once` is the most calls running together.
     """
 
     answers: dict[tuple[str, datetime], FetchResult | Exception] = field(default_factory=dict)
     calls: list[tuple[str, TimeRange]] = field(default_factory=list)
+    hold: asyncio.Event | None = None
+    running: int = 0
+    most_at_once: int = 0
 
     def returns(
         self,
@@ -67,6 +73,13 @@ class FakeSource:
 
     async def fetch(self, station_id: str, period: TimeRange) -> FetchResult:
         self.calls.append((station_id, period))
+        self.running += 1
+        self.most_at_once = max(self.most_at_once, self.running)
+        try:
+            if self.hold is not None:
+                await self.hold.wait()
+        finally:
+            self.running -= 1
         answer = self.answers.get((station_id, period.start))
         if isinstance(answer, Exception):
             raise answer
