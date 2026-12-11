@@ -47,10 +47,14 @@ def months(period: TimeRange) -> list[TimeRange]:
     AEMET serves at most one month per call, and aligned months let different
     requests share what is already stored.
     """
-    start = datetime(period.start.year, period.start.month, 1, tzinfo=UTC)
-    result: list[TimeRange] = []
-    while start < period.end:
-        end = datetime(start.year + start.month // 12, start.month % 12 + 1, 1, tzinfo=UTC)
-        result.append(TimeRange(start, end))
-        start = end
+    result = [month_of(period.start)]
+    while result[-1].end < period.end:
+        result.append(month_of(result[-1].end))
     return result
+
+
+def month_of(instant: datetime) -> TimeRange:
+    """The UTC calendar month containing `instant`."""
+    start = datetime(instant.year, instant.month, 1, tzinfo=UTC)
+    end = datetime(start.year + start.month // 12, start.month % 12 + 1, 1, tzinfo=UTC)
+    return TimeRange(start, end)

@@ -10,7 +10,10 @@ from aemet_weather.domain.time_rules import require_utc
 
 
 class ChunkStatus(StrEnum):
-    """What AEMET answered for a month. Values are the words stored in the database."""
+    """What AEMET answered for a month, derived from the chunk's row count.
+
+    Values are the words the audit log records as a call's outcome.
+    """
 
     DATA = "data"
     EMPTY = "empty"

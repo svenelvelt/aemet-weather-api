@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 
 from aemet_weather.domain.chunks import Chunk
 from aemet_weather.domain.models import Observation
-from aemet_weather.domain.ranges import TimeRange, months
+from aemet_weather.domain.ranges import TimeRange, month_of, months
 from aemet_weather.ports import CallSlot, FetchResult, NoCallSlotError
 
 
@@ -22,6 +22,10 @@ class InMemoryStore:
         return {key[1]: self._chunks[key] for key in keys if key in self._chunks}
 
     async def save_month(self, chunk: Chunk, observations: Sequence[Observation]) -> None:
+        month = month_of(chunk.month_start)
+        for key in [k for k in self._observations if k[0] == chunk.station_id]:
+            if month.contains(key[1]):
+                del self._observations[key]
         for observation in observations:
             self._observations[observation.station_id, observation.observed_at] = observation
         self._chunks[chunk.station_id, chunk.month_start] = chunk

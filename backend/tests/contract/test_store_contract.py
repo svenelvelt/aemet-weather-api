@@ -77,15 +77,30 @@ async def test_stations_are_kept_apart(store: ObservationStore) -> None:
     }
 
 
-async def test_saving_a_month_again_updates_it(store: ObservationStore) -> None:
-    await save(store, "89064", JANUARY, count=3)
-    updated = [reading("89064", JANUARY.start + i * TEN_MINUTES, temperature=2.0) for i in range(4)]
-    chunk = Chunk("89064", JANUARY.start, 4, utc(2026, 12, 11, 15), "JCI Estacion")
+async def test_saving_a_month_again_replaces_it(store: ObservationStore) -> None:
+    # The source is the truth: readings it no longer sends are dropped.
+    await save(store, "89064", JANUARY, count=4)
+    updated = [reading("89064", JANUARY.start + i * TEN_MINUTES, temperature=2.0) for i in range(2)]
+    chunk = Chunk("89064", JANUARY.start, 2, utc(2026, 12, 11, 15), "JCI Estacion")
 
     await store.save_month(chunk, updated)
 
     assert await store.observations("89064", JANUARY) == updated
     assert await store.chunks("89064", JANUARY) == {JANUARY.start: chunk}
+
+
+async def test_replacing_a_month_leaves_other_months_and_stations_alone(
+    store: ObservationStore,
+) -> None:
+    await save(store, "89064", JANUARY)
+    await save(store, "89064", FEBRUARY)
+    await save(store, "89070", JANUARY)
+
+    await store.save_month(Chunk("89064", JANUARY.start, 0, FETCHED_AT), [])
+
+    assert await store.observations("89064", JANUARY) == []
+    assert len(await store.observations("89064", FEBRUARY)) == 3
+    assert len(await store.observations("89070", JANUARY)) == 3
 
 
 async def test_an_empty_month_is_remembered(store: ObservationStore) -> None:

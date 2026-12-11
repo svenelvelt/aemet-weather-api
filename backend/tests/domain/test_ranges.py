@@ -2,7 +2,7 @@ from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 
-from aemet_weather.domain.ranges import InvalidRangeError, TimeRange, months
+from aemet_weather.domain.ranges import InvalidRangeError, TimeRange, month_of, months
 from tests.builders import TEN_MINUTES, observation, utc
 
 START = datetime(2026, 10, 24, 22, 0, tzinfo=UTC)
@@ -124,3 +124,19 @@ def test_months_ignore_the_server_time_zone_and_count_in_utc() -> None:
         utc(2025, 1, 1),
         utc(2025, 2, 1),
     ]
+
+
+@pytest.mark.parametrize(
+    ("instant", "expected"),
+    [
+        pytest.param(utc(2025, 1, 1), (utc(2025, 1, 1), utc(2025, 2, 1)), id="first instant"),
+        pytest.param(
+            utc(2025, 1, 31, 23, 50), (utc(2025, 1, 1), utc(2025, 2, 1)), id="last ten minutes"
+        ),
+        pytest.param(utc(2024, 12, 15), (utc(2024, 12, 1), utc(2025, 1, 1)), id="December"),
+    ],
+)
+def test_month_of_is_the_utc_month_containing_an_instant(
+    instant: datetime, expected: tuple[datetime, datetime]
+) -> None:
+    assert month_of(instant) == TimeRange(*expected)

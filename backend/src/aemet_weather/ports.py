@@ -29,7 +29,7 @@ class FetchResult:
 
 
 class ObservationSource(Protocol):
-    """Where observations come from: AEMET."""
+    """Where observations come from, such as AEMET."""
 
     async def fetch(self, station_id: str, period: TimeRange) -> FetchResult:
         """The station's observations within `period`, at most one month."""
@@ -46,9 +46,8 @@ class ObservationStore(Protocol):
     async def save_month(self, chunk: Chunk, observations: Sequence[Observation]) -> None:
         """Store one fetched month and its chunk record, all or nothing.
 
-        Saving a month again updates the observations it has again, adds new
-        ones and replaces the chunk record. `chunk.row_count` is
-        `len(observations)`.
+        Saving a month again replaces it: the source is the truth, so readings
+        it no longer sends are dropped. `chunk.row_count` is `len(observations)`.
         """
         ...
 
@@ -59,30 +58,28 @@ class ObservationStore(Protocol):
 
 @dataclass(frozen=True, slots=True)
 class CallSlot:
-    """A reserved AEMET call, to report the outcome of once it is made."""
+    """A reserved call to the source, to report the outcome of once it is made."""
 
     id: int
 
 
 class NoCallSlotError(Exception):
-    """Our own rate limiter has no free AEMET call within its wait limit.
+    """Our own rate limiter has no free call to the source within its wait limit.
 
-    Not AEMET's quota error: AEMET was not called. `retry_after` is when a
-    slot frees up.
+    Not the source's quota error: the source was not called. `retry_after` is
+    when a slot frees up.
     """
 
     def __init__(self, retry_after: timedelta) -> None:
-        super().__init__(
-            f"no AEMET call slot free; retry after {retry_after.total_seconds():.0f} s"
-        )
+        super().__init__(f"no call slot free; retry after {retry_after.total_seconds():.0f} s")
         self.retry_after = retry_after
 
 
 class RateLimiter(Protocol):
-    """Keeps all replicas together under the AEMET call limit."""
+    """Keeps all replicas together under the source's call limit."""
 
     async def acquire(self, station_id: str, month_start: datetime) -> CallSlot:
-        """Reserve one AEMET call, waiting briefly if none is free.
+        """Reserve one call to the source, waiting briefly if none is free.
 
         Raises NoCallSlotError if the wait would be too long.
         """
