@@ -2,8 +2,8 @@ from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 
-from aemet_weather.domain.ranges import InvalidRangeError, TimeRange
-from tests.builders import TEN_MINUTES, observation
+from aemet_weather.domain.ranges import InvalidRangeError, TimeRange, months
+from tests.builders import TEN_MINUTES, observation, utc
 
 START = datetime(2026, 10, 24, 22, 0, tzinfo=UTC)
 END = datetime(2026, 10, 25, 23, 0, tzinfo=UTC)
@@ -73,3 +73,54 @@ def test_range_is_an_immutable_value() -> None:
     assert time_range == TimeRange(START, END)
     with pytest.raises(AttributeError):
         time_range.end = START  # type: ignore[misc]
+
+
+@pytest.mark.parametrize(
+    ("start", "end", "expected_starts"),
+    [
+        pytest.param(utc(2025, 1, 10), utc(2025, 1, 20), [utc(2025, 1, 1)], id="inside one month"),
+        pytest.param(utc(2025, 1, 1), utc(2025, 2, 1), [utc(2025, 1, 1)], id="exactly one month"),
+        pytest.param(
+            utc(2025, 1, 31, 23, 50),
+            utc(2025, 2, 1, 0, 10),
+            [utc(2025, 1, 1), utc(2025, 2, 1)],
+            id="ten minutes either side of a month edge",
+        ),
+        pytest.param(
+            utc(2024, 12, 15),
+            utc(2025, 1, 15),
+            [utc(2024, 12, 1), utc(2025, 1, 1)],
+            id="December into January",
+        ),
+        pytest.param(
+            utc(2025, 1, 1),
+            utc(2025, 1, 1, 0, 10),
+            [utc(2025, 1, 1)],
+            id="first ten minutes of a month",
+        ),
+    ],
+)
+def test_months_lists_every_utc_month_the_period_touches(
+    start: datetime, end: datetime, expected_starts: list[datetime]
+) -> None:
+    assert [m.start for m in months(TimeRange(start, end))] == expected_starts
+
+
+def test_months_are_whole_calendar_months_including_leap_february() -> None:
+    result = months(TimeRange(utc(2024, 2, 10), utc(2024, 3, 10)))
+
+    assert result == [
+        TimeRange(utc(2024, 2, 1), utc(2024, 3, 1)),
+        TimeRange(utc(2024, 3, 1), utc(2024, 4, 1)),
+    ]
+    assert result[0].end - result[0].start == timedelta(days=29)
+
+
+def test_months_ignore_the_server_time_zone_and_count_in_utc() -> None:
+    # 2025-02-01T00:30+01:00 is still January in UTC.
+    start = datetime(2025, 2, 1, 0, 30, tzinfo=timezone(timedelta(hours=1))).astimezone(UTC)
+
+    assert [m.start for m in months(TimeRange(start, utc(2025, 2, 2)))] == [
+        utc(2025, 1, 1),
+        utc(2025, 2, 1),
+    ]

@@ -1,5 +1,5 @@
 import math
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta, timezone
 
 import pytest
 
@@ -22,9 +22,9 @@ def test_enums_parse_from_api_words() -> None:
 
 
 def test_station_is_an_immutable_value() -> None:
-    station = Station(id="89064", name="Juan Carlos I")
+    station = Station(id="89064", name="Juan Carlos I", data_from=date(1988, 1, 1))
 
-    assert station == Station(id="89064", name="Juan Carlos I")
+    assert station == Station(id="89064", name="Juan Carlos I", data_from=date(1988, 1, 1))
     with pytest.raises(AttributeError):
         station.name = "Other"  # type: ignore[misc]
 

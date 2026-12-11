@@ -1,0 +1,92 @@
+"""Stored months of a station and when to ask AEMET for them again."""
+
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, time, timedelta
+from enum import StrEnum
+from typing import assert_never
+
+from aemet_weather.domain.ranges import TimeRange
+from aemet_weather.domain.time_rules import require_utc
+
+
+class ChunkStatus(StrEnum):
+    """What AEMET answered for a month. Values are the words stored in the database."""
+
+    DATA = "data"
+    EMPTY = "empty"
+
+
+@dataclass(frozen=True, slots=True)
+class Chunk:
+    """The record of one fetched month of one station.
+
+    Its existence tells "AEMET has nothing for this month" (`empty`) apart from
+    "never asked" (no chunk). `station_name` is the name AEMET sent, if any.
+    """
+
+    station_id: str
+    month_start: datetime
+    row_count: int
+    fetched_at: datetime
+    station_name: str | None = None
+
+    def __post_init__(self) -> None:
+        require_utc(self.month_start, "month_start")
+        require_utc(self.fetched_at, "fetched_at")
+        if self.month_start != datetime(
+            self.month_start.year, self.month_start.month, 1, tzinfo=UTC
+        ):
+            raise ValueError(
+                f"month_start must be the first instant of a UTC month, got {self.month_start}"
+            )
+        if self.row_count < 0:
+            raise ValueError(f"row_count must not be negative, got {self.row_count}")
+
+    @property
+    def status(self) -> ChunkStatus:
+        return ChunkStatus.DATA if self.row_count else ChunkStatus.EMPTY
+
+
+@dataclass(frozen=True, slots=True)
+class FreshnessPolicy:
+    """Decides whether a month must be fetched from AEMET.
+
+    A month is recent until it ended more than `recent_for` ago.
+
+    - In the future, or before the station's first data: never fetched.
+    - Never stored: fetched.
+    - Recent, data or empty: fetched again after `refresh_recent`, since AEMET
+      may still be adding to it.
+    - Data, not recent: never fetched again (published data doesn't change).
+    - Empty, not recent: fetched again after `refresh_old_empty`. AEMET
+      publishes a year at a time, so the month may still await publication.
+    - Empty, ended over `empty_final_after` ago: never fetched again. Its year
+      is certainly published, so the month is a real gap.
+    """
+
+    recent_for: timedelta = timedelta(days=30)
+    refresh_recent: timedelta = timedelta(hours=6)
+    refresh_old_empty: timedelta = timedelta(days=7)
+    empty_final_after: timedelta = timedelta(days=730)
+
+    def should_fetch(
+        self, month: TimeRange, chunk: Chunk | None, *, data_from: date, now: datetime
+    ) -> bool:
+        require_utc(now, "now")
+        if month.start > now or month.end <= datetime.combine(data_from, time(), UTC):
+            return False
+        if chunk is None:
+            return True
+        if chunk.month_start != month.start:
+            raise ValueError(f"chunk is for the month of {chunk.month_start}, not {month.start}")
+        age = now - chunk.fetched_at
+        ended_ago = now - month.end
+        if ended_ago <= self.recent_for:
+            return age >= self.refresh_recent
+        match chunk.status:
+            case ChunkStatus.DATA:
+                return False
+            case ChunkStatus.EMPTY:
+                return ended_ago <= self.empty_final_after and age >= self.refresh_old_empty
+            case _:
+                assert_never(chunk.status)

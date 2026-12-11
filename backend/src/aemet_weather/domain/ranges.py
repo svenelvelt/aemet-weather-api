@@ -2,7 +2,7 @@
 
 from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 
 from aemet_weather.domain.models import Observation
 from aemet_weather.domain.time_rules import require_utc
@@ -39,3 +39,18 @@ class TimeRange:
     def select(self, observations: Iterable[Observation]) -> list[Observation]:
         """Keep the observations inside the range, in their original order."""
         return [o for o in observations if self.contains(o.observed_at)]
+
+
+def months(period: TimeRange) -> list[TimeRange]:
+    """The UTC calendar months the period overlaps, oldest first.
+
+    AEMET serves at most one month per call, and aligned months let different
+    requests share what is already stored.
+    """
+    start = datetime(period.start.year, period.start.month, 1, tzinfo=UTC)
+    result: list[TimeRange] = []
+    while start < period.end:
+        end = datetime(start.year + start.month // 12, start.month % 12 + 1, 1, tzinfo=UTC)
+        result.append(TimeRange(start, end))
+        start = end
+    return result

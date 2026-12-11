@@ -3,7 +3,7 @@
 import math
 from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from enum import StrEnum
 from typing import assert_never
 
@@ -29,10 +29,15 @@ class Aggregation(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class Station:
-    """An entry in the configured station catalogue."""
+    """An entry in the configured station catalogue.
+
+    `data_from` is the earliest day AEMET has data for: months before it are
+    never fetched, so a range like 1900-2000 doesn't cost a call per month.
+    """
 
     id: str
     name: str
+    data_from: date
 
 
 @dataclass(frozen=True, slots=True)
