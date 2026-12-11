@@ -73,6 +73,15 @@ class Chunk:
             raise ValueError(f"row_count is {self.row_count}, got {len(observations)} readings")
 
 
+def may_have_data(month: TimeRange, *, data_from: date, now: datetime) -> bool:
+    """Whether the source can have readings for `month` at all.
+
+    Not if it hasn't begun yet, nor if it ends before the station's first data.
+    """
+    require_utc(now, "now")
+    return month.start <= now and month.end > datetime.combine(data_from, time(), UTC)
+
+
 @dataclass(frozen=True, slots=True)
 class FreshnessPolicy:
     """Decides whether a month must be fetched from AEMET.
@@ -98,8 +107,7 @@ class FreshnessPolicy:
     def should_fetch(
         self, month: TimeRange, chunk: Chunk | None, *, data_from: date, now: datetime
     ) -> bool:
-        require_utc(now, "now")
-        if month.start > now or month.end <= datetime.combine(data_from, time(), UTC):
+        if not may_have_data(month, data_from=data_from, now=now):
             return False
         if chunk is None:
             return True
