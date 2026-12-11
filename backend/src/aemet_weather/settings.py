@@ -1,7 +1,7 @@
 """The service's configuration, read from the environment (or a `.env` file when developing)."""
 
 from datetime import date, timedelta
-from typing import Final
+from typing import Final, Literal
 
 from pydantic import BaseModel, Field, PositiveFloat, PositiveInt, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -61,6 +61,10 @@ class Settings(BaseSettings):
     request_fetch_deadline_seconds: PositiveFloat = 20
 
     stations: tuple[StationEntry, ...] = DEFAULT_STATIONS
+
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+    # JSON lines for containers (log collectors parse them); text is easier to read locally.
+    log_format: Literal["text", "json"] = "text"
 
     @field_validator("stations")
     @classmethod

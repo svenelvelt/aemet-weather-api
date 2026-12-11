@@ -1,3 +1,5 @@
+import logging
+
 import pytest
 from fastapi import FastAPI, Request
 from pydantic import SecretStr
@@ -5,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from aemet_weather import __version__
 from aemet_weather.api.dependencies import Resources, get_resources
+from aemet_weather.logs import JsonLinesFormatter
 from aemet_weather.main import app_from_environment, create_app
 from aemet_weather.service import WeatherService
 from aemet_weather.settings import Settings
@@ -50,14 +53,20 @@ def test_the_app_says_what_it_is() -> None:
     assert (app.title, app.version) == ("AEMET Antarctic weather", __version__)
 
 
+@pytest.mark.usefixtures("restored_logging")
 def test_the_app_can_be_configured_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("AEMET_API_KEY", "test-key")
     monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://u:pw@localhost:9/nothing")
+    monkeypatch.setenv("LOG_FORMAT", "json")
+    monkeypatch.setenv("LOG_LEVEL", "WARNING")
 
     app = app_from_environment()
 
     assert isinstance(app, FastAPI)
     assert app.state.settings.aemet_api_key.get_secret_value() == "test-key"
+    root = logging.getLogger()
+    assert root.level == logging.WARNING
+    assert isinstance(root.handlers[0].formatter, JsonLinesFormatter)
 
 
 def request_to(app: FastAPI) -> Request:

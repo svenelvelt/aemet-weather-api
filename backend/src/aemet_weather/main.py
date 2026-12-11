@@ -13,7 +13,9 @@ from aemet_weather import __version__
 from aemet_weather.aemet.client import AemetClient
 from aemet_weather.api.dependencies import Resources
 from aemet_weather.api.errors import add_error_handlers
+from aemet_weather.api.middleware import add_request_middleware
 from aemet_weather.api.routes import health_router, router
+from aemet_weather.logs import configure_logging
 from aemet_weather.ports import is_outage, is_retryable
 from aemet_weather.resilience.circuit_breaker import CircuitBreaker
 from aemet_weather.resilience.retry import RetryPolicy
@@ -33,6 +35,7 @@ def create_app(settings: Settings) -> FastAPI:
     app.include_router(router)
     app.include_router(health_router)
     add_error_handlers(app)
+    add_request_middleware(app)
     return app
 
 
@@ -40,8 +43,11 @@ def app_from_environment() -> FastAPI:
     """The app configured from the environment.
 
     Run it with `uvicorn --factory aemet_weather.main:app_from_environment`.
+    Uvicorn sets up its logging before calling this, so the setup here replaces it.
     """
-    return create_app(Settings())
+    settings = Settings()
+    configure_logging(level=settings.log_level, json_lines=settings.log_format == "json")
+    return create_app(settings)
 
 
 @asynccontextmanager

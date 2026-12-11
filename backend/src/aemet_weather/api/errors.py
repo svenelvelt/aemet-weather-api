@@ -65,12 +65,12 @@ def add_error_handlers(app: FastAPI) -> None:
         body = _body(HTTPStatus.SERVICE_UNAVAILABLE, "The database is unavailable", detail)
         return _respond(body, retry_after=_STORE_RETRY_AFTER)
 
-    @app.exception_handler(Exception)
-    async def unexpected(request: Request, error: Exception) -> JSONResponse:
-        """A bug: answer without any internals. Starlette logs the error with its traceback."""
-        detail = "Something went wrong on our side."
-        body = _body(HTTPStatus.INTERNAL_SERVER_ERROR, "Internal server error", detail)
-        return _respond(body)
+
+def internal_error() -> JSONResponse:
+    """The answer to a bug: no internals, which are logged with the request id instead."""
+    detail = "Something went wrong on our side; quote the X-Request-ID header when reporting it."
+    body = _body(HTTPStatus.INTERNAL_SERVER_ERROR, "Internal server error", detail)
+    return _respond(body)
 
 
 def _problem_from(detail: Mapping[str, Any]) -> QueryProblem:

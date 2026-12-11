@@ -1,10 +1,8 @@
 """The whole service on a real Postgres, with only AEMET replaced by a mock over HTTP."""
 
-import json
-import re
 import time
 from collections.abc import AsyncIterator, Iterator
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, timedelta
 
 import httpx
 import pytest
@@ -16,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from aemet_weather.aemet.client import AemetClient
 from aemet_weather.domain.chunks import FreshnessPolicy
 from aemet_weather.domain.models import Aggregation, Field, Station
-from aemet_weather.domain.ranges import TimeRange, month_of
+from aemet_weather.domain.ranges import TimeRange
 from aemet_weather.domain.time_rules import parse_instant
 from aemet_weather.ports import is_outage, is_retryable
 from aemet_weather.resilience.circuit_breaker import CircuitBreaker
@@ -27,55 +25,12 @@ from aemet_weather.storage.postgres import PostgresStore
 from aemet_weather.storage.upstream_limiter import UpstreamRateLimiter
 from tests.builders import ALL_FIELDS, TEN_MINUTES, utc
 from tests.conftest import empty_database
+from tests.mock_aemet import BASE_URL, MockAemet
 
 pytestmark = [pytest.mark.integration, pytest.mark.anyio]
 
-BASE_URL = "https://opendata.aemet.example/opendata"
-DATOS_HOST = "https://datos.aemet.example"
 NOW = utc(2026, 12, 11, 12)
 JCI = Station("89064", "Juan Carlos I", date(1988, 1, 1))
-
-
-class MockAemet:
-    """AEMET's two steps over HTTP: an index answer with a `datos` link, then the records.
-
-    Each month gets a reading every 10 minutes; the temperature is the day of the
-    month, so daily means are easy to check.
-    """
-
-    def __init__(self, router: respx.MockRouter) -> None:
-        index_url = re.escape(BASE_URL) + (
-            r"/api/antartida/datos/fechaini/(?P<first>[^/]+)/fechafin/[^/]+/estacion/(?P<station>\w+)"
-        )
-        datos_url = re.escape(DATOS_HOST) + r"/(?P<station>\w+)/(?P<first>[^/]+)"
-        self.index = router.get(url__regex=index_url).mock(side_effect=self._index)
-        self.datos = router.get(url__regex=datos_url).mock(side_effect=self._datos)
-
-    def _index(self, request: httpx.Request, station: str, first: str) -> httpx.Response:
-        answer = {"descripcion": "exito", "estado": 200, "datos": f"{DATOS_HOST}/{station}/{first}"}
-        return httpx.Response(200, json=answer, headers={"Remaining-request-endpoint": "18"})
-
-    def _datos(self, request: httpx.Request, station: str, first: str) -> httpx.Response:
-        start = datetime.strptime(first, "%Y-%m-%dT%H:%M:%SUTC").replace(tzinfo=UTC)
-        month = month_of(start)
-        records = []
-        observed_at = month.start
-        while observed_at < month.end:
-            records.append(_record(station, observed_at))
-            observed_at += TEN_MINUTES
-        body = json.dumps(records).encode("iso-8859-15")
-        return httpx.Response(200, content=body)
-
-
-def _record(station: str, observed_at: datetime) -> dict[str, object]:
-    return {
-        "identificacion": station,
-        "nombre": "JCI Estacion meteorologica",
-        "fhora": observed_at.strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "temp": float(observed_at.day),
-        "pres": 990.0,
-        "vel": "NaN",
-    }
 
 
 @pytest.fixture

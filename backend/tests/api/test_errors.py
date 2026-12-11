@@ -1,19 +1,16 @@
 """How the service's failures are answered over HTTP."""
 
-from collections.abc import Sequence
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 import httpx
 import pytest
 
 from aemet_weather.aemet.errors import AemetInvalidResponseError, AemetUnavailableError
-from aemet_weather.domain.chunks import Chunk
-from aemet_weather.domain.models import Observation
-from aemet_weather.domain.ranges import TimeRange
 from aemet_weather.ports import StoreUnavailableError
 from aemet_weather.service import LoadLimits
 from tests.api.conftest import World
 from tests.builders import utc
+from tests.fakes import FailingStore
 
 pytestmark = pytest.mark.anyio
 
@@ -27,22 +24,6 @@ OCTOBER_AND_NOVEMBER = {
     "start": "2026-10-01T00:00:00Z",
     "end": "2026-12-01T00:00:00Z",
 }
-
-
-class FailingStore:
-    """An ObservationStore whose every call raises `error`."""
-
-    def __init__(self, error: Exception) -> None:
-        self.error = error
-
-    async def chunks(self, station_id: str, period: TimeRange) -> dict[datetime, Chunk]:
-        raise self.error
-
-    async def save_month(self, chunk: Chunk, observations: Sequence[Observation]) -> None:
-        raise self.error
-
-    async def observations(self, station_id: str, period: TimeRange) -> list[Observation]:
-        raise self.error
 
 
 def assert_problem(response: httpx.Response, status: int) -> dict[str, object]:

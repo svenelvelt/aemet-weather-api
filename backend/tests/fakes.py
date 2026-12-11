@@ -106,3 +106,19 @@ class FakeRateLimiter:
 
     async def record(self, slot: CallSlot, outcome: str, duration: timedelta) -> None:
         self.recorded.append((slot, outcome, duration))
+
+
+class FailingStore:
+    """An ObservationStore whose every call raises `error`."""
+
+    def __init__(self, error: Exception) -> None:
+        self.error = error
+
+    async def chunks(self, station_id: str, period: TimeRange) -> dict[datetime, Chunk]:
+        raise self.error
+
+    async def save_month(self, chunk: Chunk, observations: Sequence[Observation]) -> None:
+        raise self.error
+
+    async def observations(self, station_id: str, period: TimeRange) -> list[Observation]:
+        raise self.error
