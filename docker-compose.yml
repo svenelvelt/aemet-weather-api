@@ -1,0 +1,44 @@
+# The API with its database, for running locally: `docker compose up --build`.
+# Settings come from .env (copy .env.example); AEMET_API_KEY is required.
+
+services:
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-aemet}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-aemet}
+    volumes:
+      - db-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  # Brings the schema up to date, then exits; the API starts only once it has succeeded.
+  migrate:
+    build: ./backend
+    image: aemet-weather-api
+    command: ["alembic", "upgrade", "head"]
+    environment: &database
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-aemet}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-aemet}
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    image: aemet-weather-api
+    environment:
+      <<: *database
+      AEMET_API_KEY: ${AEMET_API_KEY:?set AEMET_API_KEY in .env}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      LOG_FORMAT: ${LOG_FORMAT:-json}
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+volumes:
+  db-data:
