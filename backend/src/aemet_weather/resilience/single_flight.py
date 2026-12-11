@@ -35,7 +35,11 @@ class SingleFlight[K: Hashable, V]:
             task.add_done_callback(lambda done: self._finished(key, done))
         else:
             logger.info("joining the call already running for %s", key)
-        return await asyncio.shield(task)
+        # Waiting with asyncio.wait means cancelling this caller stops only its
+        # wait, never the shared task (like asyncio.shield, but without Python
+        # 3.14 reporting the task's later failure as unhandled).
+        await asyncio.wait([task])
+        return task.result()
 
     def _finished(self, key: K, task: asyncio.Task[V]) -> None:
         del self._running[key]

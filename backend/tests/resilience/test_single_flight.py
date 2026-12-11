@@ -134,6 +134,10 @@ async def test_the_call_finishes_even_when_every_caller_left() -> None:
 
 
 async def test_cancelling_the_shared_call_reaches_every_caller_and_frees_the_key() -> None:
+    reported: list[dict[str, Any]] = []
+    asyncio.get_running_loop().set_exception_handler(
+        lambda _loop, context: reported.append(context)
+    )
     flight: SingleFlight[str, str] = SingleFlight()
     operation = Gated()
 
@@ -144,6 +148,7 @@ async def test_cancelling_the_shared_call_reaches_every_caller_and_frees_the_key
     results = await asyncio.gather(*callers, return_exceptions=True)
 
     assert all(isinstance(r, asyncio.CancelledError) for r in results)
+    assert reported == []
     again = Gated()
     again.release.set()
     assert await flight.run("key", again) == "ok"
