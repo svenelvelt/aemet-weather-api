@@ -67,3 +67,35 @@ jobs:
       - run: uv sync --locked
       # Unit and Postgres integration tests (the runner has Docker).
       - run: uv run pytest --cov --cov-report=term
+
+  dependency-audit:
+    name: Dependency audit
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      # Every locked package, dev tools included: they run here in CI too.
+      - run: uv export --locked --no-emit-project --format requirements-txt -o "$RUNNER_TEMP/requirements.txt"
+      - run: uvx pip-audit@2.10.1 -r "$RUNNER_TEMP/requirements.txt" --require-hashes --disable-pip
+
+  image:
+    name: Docker image and smoke test
+    runs-on: ubuntu-latest
+    env:
+      # The smoke test never reaches AEMET, so no real key is needed.
+      AEMET_API_KEY: not-a-real-key
+      POSTGRES_PASSWORD: ci-only
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: docker compose build
+      - run: docker compose up --detach
+      - run: scripts/smoke-test.sh
+      - name: Show the logs
+        if: failure()
+        run: docker compose logs
+      - name: Stop
+        if: always()
+        run: docker compose down --volumes
