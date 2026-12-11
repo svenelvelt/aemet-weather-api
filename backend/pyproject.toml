@@ -4,9 +4,12 @@ version = "0.1.0"
 description = "Web API for AEMET Antarctic weather observations, with DST-correct aggregation in Europe/Madrid time."
 requires-python = ">=3.13"
 dependencies = [
+    "alembic>=1.20",
+    "asyncpg>=0.32",
     "httpx>=0.29",
     "pandas>=3.1",
     "pydantic>=2.14",
+    "sqlalchemy[asyncio]>=2.1",
     "tzdata>=2026.6",
 ]
 
@@ -19,6 +22,7 @@ dev = [
     "pytest-cov>=7.1",
     "respx>=0.23",
     "ruff>=0.17",
+    "testcontainers[postgres]>=4.15",
 ]
 
 [build-system]
@@ -61,15 +65,14 @@ ignore = [
 python_version = "3.13"
 strict = true
 plugins = ["pydantic.mypy"]
-files = ["src", "tests"]
+files = ["src", "tests", "migrations"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = ["--strict-markers", "--strict-config", "-ra", "-m", "not integration and not live"]
+addopts = ["--strict-markers", "--strict-config", "-ra"]
 xfail_strict = true
 markers = [
-    "integration: needs Docker (real Postgres via testcontainers)",
-    "live: calls the real AEMET API; needs AEMET_API_KEY and spends quota",
+    "integration: needs Docker (real Postgres via testcontainers); skip with -m 'not integration'",
 ]
 
 [tool.coverage.run]

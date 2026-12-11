@@ -65,4 +65,5 @@ jobs:
           enable-cache: true
           python-version: ${{ matrix.python }}
       - run: uv sync --locked
+      # Unit and Postgres integration tests (the runner has Docker).
       - run: uv run pytest --cov --cov-report=term
