@@ -1,6 +1,8 @@
 """Tracing: which spans a request makes, and that no secret reaches them."""
 
+import io
 from collections.abc import AsyncIterator, Iterator
+from contextlib import AbstractContextManager
 
 import httpx
 import pytest
@@ -9,7 +11,7 @@ from opentelemetry.instrumentation.httpx import RequestInfo
 from opentelemetry.instrumentation.sqlalchemy import SQLAlchemyInstrumentor
 from opentelemetry.sdk.trace import ReadableSpan
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
-from opentelemetry.trace import INVALID_SPAN, SpanKind
+from opentelemetry.trace import INVALID_SPAN, Span, SpanKind
 from pydantic import SecretStr
 
 from aemet_weather import telemetry
@@ -49,6 +51,11 @@ class Traces:
     def of_kind(self, kind: SpanKind) -> list[ReadableSpan]:
         return [span for span in self.spans() if span.kind is kind]
 
+    def request(self) -> AbstractContextManager[Span]:
+        """A span standing in for an incoming request: traces only start at one."""
+        tracer = self.provider.get_tracer("test")
+        return tracer.start_as_current_span("GET /test", kind=SpanKind.SERVER)
+
     def all_values(self) -> str:
         return " ".join(str(value) for span in self.spans() for value in span.attributes.values())
 
@@ -77,9 +84,10 @@ async def test_an_index_call_is_traced_with_its_url(
 ) -> None:
     with respx.mock:
         respx.get(INDEX_URL).respond(200)
-        await traced_http.get(INDEX_URL, headers={"api_key": API_KEY})
+        with traces.request():
+            await traced_http.get(INDEX_URL, headers={"api_key": API_KEY})
 
-    [span] = traces.spans()
+    [span] = traces.of_kind(SpanKind.CLIENT)
     assert url_of(span) == INDEX_URL
     assert API_KEY not in traces.all_values()
 
@@ -89,11 +97,33 @@ async def test_a_signed_link_is_traced_with_its_host_only(
 ) -> None:
     with respx.mock:
         respx.get(SIGNED_LINK).respond(200)
-        await traced_http.get(SIGNED_LINK)
+        with traces.request():
+            await traced_http.get(SIGNED_LINK)
 
-    [span] = traces.spans()
+    [span] = traces.of_kind(SpanKind.CLIENT)
     assert url_of(span) == f"{DATOS_HOST}/REDACTED"
     assert "secret-signature" not in traces.all_values()
+
+
+async def test_the_api_key_is_hidden_even_when_every_header_is_recorded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("OTEL_INSTRUMENTATION_HTTP_CAPTURE_HEADERS_CLIENT_REQUEST", ".*")
+    traces = Traces()
+    async with httpx.AsyncClient() as http:
+        trace_source_calls(http, traces.provider, base_url=BASE_URL)
+        with respx.mock:
+            respx.get(INDEX_URL).respond(200)
+            with traces.request():
+                headers = {"api_key": API_KEY, "accept": "application/json"}
+                await http.get(INDEX_URL, headers=headers)
+
+    [span] = traces.of_kind(SpanKind.CLIENT)
+    attributes = span.attributes or {}
+    assert attributes["http.request.header.accept"] == ("application/json",)
+    assert attributes["http.request.header.api_key"] == "[REDACTED]"
+    assert API_KEY not in traces.all_values()
+    traces.provider.shutdown()
 
 
 @pytest.mark.parametrize("opt_in", ["http", "http/dup"])
@@ -110,9 +140,10 @@ async def test_signed_links_are_hidden_in_the_newer_conventions_too(
         trace_source_calls(http, traces.provider, base_url=BASE_URL)
         with respx.mock:
             respx.get(SIGNED_LINK).respond(200)
-            await http.get(SIGNED_LINK)
+            with traces.request():
+                await http.get(SIGNED_LINK)
 
-    [span] = traces.spans()
+    [span] = traces.of_kind(SpanKind.CLIENT)
     assert "url.full" in (span.attributes or {})
     assert "secret-signature" not in traces.all_values()
     traces.provider.shutdown()
@@ -122,7 +153,7 @@ async def test_a_span_that_is_not_recorded_is_left_alone() -> None:
     # As when sampling drops a request: there is nothing to hide, and no error.
     request = RequestInfo(b"GET", httpx.URL(SIGNED_LINK), None, None, None)
 
-    await telemetry._hide_signed_links(f"{BASE_URL}/api/", INVALID_SPAN, request)
+    await telemetry._hide_secrets(f"{BASE_URL}/api/", INVALID_SPAN, request)
 
 
 def test_a_url_in_httpx_raw_form_is_read_too() -> None:
@@ -132,6 +163,47 @@ def test_a_url_in_httpx_raw_form_is_read_too() -> None:
     url = telemetry._url_of(request)
 
     assert str(url) == "https://datos.aemet.example/sh/secret-signature"
+
+
+async def test_a_call_outside_any_request_starts_no_trace(
+    traces: Traces, traced_http: httpx.AsyncClient
+) -> None:
+    # Such as the readiness check's query, every few seconds.
+    with respx.mock:
+        respx.get(INDEX_URL).respond(200)
+        await traced_http.get(INDEX_URL)
+
+    assert traces.spans() == ()
+
+
+def test_the_sampling_rule_names_itself_when_described(traces: Traces) -> None:
+    assert "root:RequestsOnly" in traces.provider.sampler.get_description()
+
+
+async def test_a_response_is_one_span_not_one_per_write(traces: Traces) -> None:
+    app = create_app(settings(), tracing=traces.provider)
+
+    async with app.router.lifespan_context(app):
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            await client.get("/api/v1/stations")
+
+    assert [span.name for span in traces.spans()] == ["GET /api/v1/stations"]
+
+
+async def test_a_traced_requests_log_lines_carry_its_trace_id(log_output: io.StringIO) -> None:
+    traces = Traces()
+    app = create_app(settings(), tracing=traces.provider)
+
+    async with app.router.lifespan_context(app):
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            await client.get("/api/v1/stations")
+
+    [request] = traces.of_kind(SpanKind.SERVER)
+    trace_id = f"{request.context.trace_id:032x}"
+    summary = next(line for line in log_output.getvalue().splitlines() if " -> 200 " in line)
+    assert f"trace={trace_id} GET /api/v1/stations" in summary
 
 
 async def test_stopping_the_app_sends_its_spans_and_stops_tracing_the_database() -> None:

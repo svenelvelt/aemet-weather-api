@@ -5,6 +5,7 @@ import json
 import logging
 
 import pytest
+from opentelemetry.sdk.trace import TracerProvider
 
 from aemet_weather.logs import configure_logging, request_id_for_logs
 
@@ -107,3 +108,29 @@ def test_the_request_id_is_cleared_after_the_block(log_output: io.StringIO) -> N
     logger.info("later")
 
     assert "[-] later" in log_output.getvalue()
+
+
+def test_lines_inside_a_trace_carry_its_ids(restored_logging: None) -> None:
+    output = io.StringIO()
+    configure_logging(level="INFO", json_lines=True, stream=output)
+    tracer = TracerProvider().get_tracer("test")
+
+    with tracer.start_as_current_span("request") as span:
+        logger.info("inside")
+    logger.info("outside")
+
+    inside, outside = (json.loads(line) for line in output.getvalue().splitlines())
+    context = span.get_span_context()
+    assert inside["trace_id"] == f"{context.trace_id:032x}"
+    assert inside["span_id"] == f"{context.span_id:016x}"
+    assert "trace_id" not in outside
+
+
+def test_text_lines_inside_a_trace_show_its_id(log_output: io.StringIO) -> None:
+    tracer = TracerProvider().get_tracer("test")
+
+    with tracer.start_as_current_span("request") as span:
+        logger.info("inside")
+
+    trace_id = f"{span.get_span_context().trace_id:032x}"
+    assert f"[-] trace={trace_id} inside" in log_output.getvalue()

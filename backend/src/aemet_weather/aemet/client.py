@@ -36,6 +36,8 @@ from aemet_weather.ports import FetchResult
 logger = logging.getLogger(__name__)
 
 DEFAULT_BASE_URL: Final = "https://opendata.aemet.es/opendata"
+# AEMET takes the key in this header (never in the URL, which logs and traces record).
+API_KEY_HEADER: Final = "api_key"
 _ONE_SECOND: Final = timedelta(seconds=1)
 # AEMET refuses ranges over one month (estado 400) and still counts the call.
 _LONGEST_PERIOD: Final = timedelta(days=31)
@@ -97,7 +99,7 @@ class AemetClient:
     async def _index(self, station_id: str, period: TimeRange) -> tuple[_Envelope, int | None]:
         """Step one: ask for the records, get a `datos` link (or 404: no data)."""
         url = self._index_url(station_id, period)
-        headers = {"api_key": self._api_key.get_secret_value()}
+        headers = {API_KEY_HEADER: self._api_key.get_secret_value()}
         started = time.perf_counter()
         response = await self._get(url, headers=headers)
 

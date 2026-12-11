@@ -1,5 +1,7 @@
 # The API with its database, for running locally: `docker compose up --build`.
 # Settings come from .env (copy .env.example); AEMET_API_KEY is required.
+# To see traces too: set OTEL_ENABLED=true and COMPOSE_PROFILES=tracing in .env,
+# then open Jaeger at http://localhost:16686.
 
 services:
   db:
@@ -34,11 +36,20 @@ services:
       AEMET_API_KEY: ${AEMET_API_KEY:?set AEMET_API_KEY in .env}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       LOG_FORMAT: ${LOG_FORMAT:-json}
+      OTEL_ENABLED: ${OTEL_ENABLED:-false}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://jaeger:4318}
     ports:
       - "127.0.0.1:8000:8000"
     depends_on:
       migrate:
         condition: service_completed_successfully
+
+  # Optional: receives the API's traces over OTLP and shows them. Keeps them in memory only.
+  jaeger:
+    image: jaegertracing/jaeger:2.23.0
+    profiles: [tracing]
+    ports:
+      - "127.0.0.1:16686:16686"
 
 volumes:
   db-data:

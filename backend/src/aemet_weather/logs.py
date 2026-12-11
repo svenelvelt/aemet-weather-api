@@ -9,10 +9,13 @@ from contextvars import ContextVar
 from datetime import UTC, datetime
 from typing import Final, TextIO
 
+from opentelemetry import trace
+
 _NO_REQUEST: Final = "-"
 _request_id: ContextVar[str] = ContextVar("request_id", default=_NO_REQUEST)
 
-_TEXT_FORMAT: Final = "%(asctime)s %(levelname)-8s %(name)s [%(request_id)s] %(message)s"
+# `trace` is "trace=<id> " while a traced request is answered, empty otherwise.
+_TEXT_FORMAT: Final = "%(asctime)s %(levelname)-8s %(name)s [%(request_id)s] %(trace)s%(message)s"
 # httpx logs every request URL at INFO, including AEMET's signed datos links.
 _QUIETER: Final = ("httpx", "httpcore")
 # Uvicorn's loggers, so their lines get the same format and request id.
@@ -37,7 +40,7 @@ def configure_logging(*, level: str, json_lines: bool, stream: TextIO = sys.stde
     Call once at startup, after uvicorn has set up its own logging: this replaces it.
     """
     handler = logging.StreamHandler(stream)
-    handler.addFilter(_add_request_id)
+    handler.addFilter(_add_context)
     handler.setFormatter(_formatter(json_lines=json_lines))
 
     root = logging.getLogger()
@@ -51,9 +54,22 @@ def configure_logging(*, level: str, json_lines: bool, stream: TextIO = sys.stde
     logging.getLogger(_UVICORN_ACCESS).disabled = True
 
 
-def _add_request_id(record: logging.LogRecord) -> bool:
+def _add_context(record: logging.LogRecord) -> bool:
+    """Tag the line with its request id and, when tracing, its trace and span ids."""
+    trace_id, span_id = _trace_ids()
     record.request_id = _request_id.get()
+    record.trace_id = trace_id
+    record.span_id = span_id
+    record.trace = "" if trace_id is None else f"trace={trace_id} "
     return True
+
+
+def _trace_ids() -> tuple[str | None, str | None]:
+    """The current trace and span ids, or none outside a traced request."""
+    context = trace.get_current_span().get_span_context()
+    if not context.is_valid:
+        return None, None
+    return trace.format_trace_id(context.trace_id), trace.format_span_id(context.span_id)
 
 
 def _formatter(*, json_lines: bool) -> logging.Formatter:
@@ -78,6 +94,10 @@ class JsonLinesFormatter(logging.Formatter):
             "request_id": getattr(record, "request_id", _NO_REQUEST),
             "message": record.getMessage(),
         }
+        trace_id = getattr(record, "trace_id", None)
+        if trace_id is not None:
+            entry["trace_id"] = trace_id
+            entry["span_id"] = getattr(record, "span_id", None)
         if record.exc_info:
             entry["exception"] = self.formatException(record.exc_info)
         return json.dumps(entry, ensure_ascii=False)
