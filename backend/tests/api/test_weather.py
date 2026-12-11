@@ -1,82 +1,23 @@
 """GET /api/v1/weather, over HTTP, with the service running on fakes."""
 
-from collections.abc import AsyncIterator
 from datetime import timedelta
 from typing import Any
 
 import httpx
 import pytest
-from pydantic import SecretStr
-from sqlalchemy.ext.asyncio import create_async_engine
 
 from aemet_weather.aemet.errors import AemetUnavailableError
-from aemet_weather.api.dependencies import Resources, get_resources
 from aemet_weather.api.query import weather_query
-from aemet_weather.domain.chunks import Chunk, FreshnessPolicy
+from aemet_weather.domain.chunks import Chunk
 from aemet_weather.domain.models import Aggregation, Observation
-from aemet_weather.main import create_app
-from aemet_weather.ports import is_outage, is_retryable
-from aemet_weather.resilience.circuit_breaker import CircuitBreaker
-from aemet_weather.resilience.retry import RetryPolicy
-from aemet_weather.service import WeatherService
-from aemet_weather.settings import Settings
+from tests.api.conftest import NOW, World
 from tests.builders import utc
-from tests.fakes import FakeRateLimiter, FakeSource, InMemoryStore
 
 pytestmark = pytest.mark.anyio
 
-NOW = utc(2026, 12, 11, 12)
 URL = "/api/v1/weather"
 # 25 October 2026: Madrid's clocks go back at 03:00 CEST, so 02:00-03:00 happens twice.
 DST_DAY = {"start": "2026-10-25T00:00:00", "end": "2026-10-26T00:00:00"}
-
-
-async def no_sleep(_: float) -> None:
-    return None
-
-
-class World:
-    """The app on fakes: AEMET is a scripted source, the store is in memory."""
-
-    def __init__(self) -> None:
-        self.settings = Settings(
-            aemet_api_key=SecretStr("test-key"),
-            database_url=SecretStr("postgresql+asyncpg://u:pw@localhost:9/nothing"),
-            _env_file=None,
-        )
-        self.source = FakeSource()
-        self.store = InMemoryStore()
-        self.service = WeatherService(
-            source=self.source,
-            store=self.store,
-            limiter=FakeRateLimiter(),
-            retry=RetryPolicy(is_retryable, sleep=no_sleep),
-            breaker=CircuitBreaker(is_outage),
-            freshness=FreshnessPolicy(),
-            clock=lambda: NOW,
-        )
-
-    async def store_readings(self, station_id: str, readings: list[Observation]) -> None:
-        month_start = readings[0].observed_at.replace(day=1, hour=0, minute=0)
-        chunk = Chunk(station_id, month_start, len(readings), NOW - timedelta(hours=1), "JCI Est")
-        await self.store.save_month(chunk, readings)
-
-
-@pytest.fixture
-def world() -> World:
-    return World()
-
-
-@pytest.fixture
-async def client(world: World) -> AsyncIterator[httpx.AsyncClient]:
-    app = create_app(world.settings)
-    engine = create_async_engine(world.settings.database_url.get_secret_value())
-    resources = Resources(world.settings, engine, world.service)
-    app.dependency_overrides[get_resources] = lambda: resources
-    transport = httpx.ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-        yield client
-    await engine.dispose()
 
 
 def reading(hour: int, minute: int, temperature: float) -> Observation:

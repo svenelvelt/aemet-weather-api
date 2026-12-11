@@ -83,6 +83,14 @@ class ObservationStore(Protocol):
         ...
 
 
+class StoreUnavailableError(Exception):
+    """The store can't be reached: refused, lost or too slow to connect.
+
+    Not for errors in what was asked of it (such as a broken constraint): those
+    are bugs and keep their own type.
+    """
+
+
 @dataclass(frozen=True, slots=True)
 class CallSlot:
     """A reserved call to the source, to report the outcome of once it is made."""

@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from aemet_weather.ports import CallSlot, NoCallSlotError
 from aemet_weather.storage import tables
+from aemet_weather.storage.connections import begin
 
 logger = logging.getLogger(__name__)
 
@@ -69,7 +70,7 @@ class UpstreamRateLimiter:
             .where(tables.upstream_calls.c.id == slot.id)
             .values(outcome=outcome, duration_ms=duration_ms)
         )
-        async with self._engine.begin() as connection:
+        async with begin(self._engine) as connection:
             await connection.execute(statement)
 
     async def _reserve(self, station_id: str, month_start: datetime) -> CallSlot:
@@ -91,7 +92,7 @@ class UpstreamRateLimiter:
             .returning(tables.upstream_calls.c.id)
         )
 
-        async with self._engine.begin() as connection:
+        async with begin(self._engine) as connection:
             await connection.execute(take_turn)
             await connection.execute(delete_old_calls)
             free_in: timedelta | None = await connection.scalar(time_until_free)

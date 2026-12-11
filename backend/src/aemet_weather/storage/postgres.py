@@ -13,6 +13,7 @@ from aemet_weather.domain.chunks import Chunk
 from aemet_weather.domain.models import Observation
 from aemet_weather.domain.ranges import TimeRange, month_of
 from aemet_weather.storage import tables
+from aemet_weather.storage.connections import begin, connect
 
 
 class PostgresStore:
@@ -28,7 +29,7 @@ class PostgresStore:
             columns.month_start >= month_of(period.start).start,
             columns.month_start < period.end,
         )
-        async with self._engine.connect() as connection:
+        async with connect(self._engine) as connection:
             rows = await connection.execute(query)
             stored = [_chunk_from(row) for row in rows]
 
@@ -40,7 +41,7 @@ class PostgresStore:
         rows = [_row_of(observation) for observation in observations]
         upsert_chunk = _upsert_chunk(chunk)
 
-        async with self._engine.begin() as connection:  # one transaction: all or nothing
+        async with begin(self._engine) as connection:  # one transaction: all or nothing
             await connection.execute(delete_month)
             if rows:
                 await connection.execute(insert(tables.observations), rows)
@@ -57,7 +58,7 @@ class PostgresStore:
             )
             .order_by(columns.observed_at)
         )
-        async with self._engine.connect() as connection:
+        async with connect(self._engine) as connection:
             rows = await connection.execute(query)
             stored = [_observation_from(row) for row in rows]
 

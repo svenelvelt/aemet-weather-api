@@ -1,6 +1,10 @@
 """How errors look over HTTP: RFC 9457 problem details (`application/problem+json`)."""
 
+import logging
+import math
 from collections.abc import Mapping, Sequence
+from datetime import timedelta
+from http import HTTPStatus
 from typing import Any, Final
 
 from fastapi import FastAPI, Request
@@ -8,10 +12,19 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from aemet_weather.api.query import InvalidQueryError, QueryProblem
-from aemet_weather.api.schemas import InvalidQueryOut, QueryProblemOut
+from aemet_weather.api.schemas import InvalidQueryOut, LoadingOut, ProblemOut, QueryProblemOut
+from aemet_weather.ports import StoreUnavailableError
+from aemet_weather.service import (
+    InvalidUpstreamResponseError,
+    LoadingInProgressError,
+    UpstreamUnavailableError,
+)
+
+logger = logging.getLogger(__name__)
 
 PROBLEM_JSON: Final = "application/problem+json"
-_UNPROCESSABLE: Final = 422
+# A database outage is usually a restart or a failover: worth trying again soon.
+_STORE_RETRY_AFTER: Final = timedelta(seconds=10)
 
 
 def add_error_handlers(app: FastAPI) -> None:
@@ -24,6 +37,40 @@ def add_error_handlers(app: FastAPI) -> None:
         """FastAPI's own checks (missing or unknown values), in the same shape as ours."""
         problems = [_problem_from(detail) for detail in error.errors()]
         return _invalid(problems)
+
+    @app.exception_handler(LoadingInProgressError)
+    async def loading(request: Request, error: LoadingInProgressError) -> JSONResponse:
+        return _loading(error)
+
+    @app.exception_handler(UpstreamUnavailableError)
+    async def upstream_unavailable(
+        request: Request, error: UpstreamUnavailableError
+    ) -> JSONResponse:
+        detail = f"AEMET did not answer or refused the call; {_retry(error.retry_after)}."
+        body = _body(HTTPStatus.SERVICE_UNAVAILABLE, "AEMET is unavailable", detail)
+        return _respond(body, retry_after=error.retry_after)
+
+    @app.exception_handler(InvalidUpstreamResponseError)
+    async def invalid_upstream(
+        request: Request, error: InvalidUpstreamResponseError
+    ) -> JSONResponse:
+        detail = "Some of the requested data could not be loaded; the error has been logged."
+        body = _body(HTTPStatus.BAD_GATEWAY, "AEMET sent an answer that could not be used", detail)
+        return _respond(body)
+
+    @app.exception_handler(StoreUnavailableError)
+    async def store_unavailable(request: Request, error: StoreUnavailableError) -> JSONResponse:
+        logger.error("answering 503: %s", error)
+        detail = f"The stored data can't be read right now; {_retry(_STORE_RETRY_AFTER)}."
+        body = _body(HTTPStatus.SERVICE_UNAVAILABLE, "The database is unavailable", detail)
+        return _respond(body, retry_after=_STORE_RETRY_AFTER)
+
+    @app.exception_handler(Exception)
+    async def unexpected(request: Request, error: Exception) -> JSONResponse:
+        """A bug: answer without any internals. Starlette logs the error with its traceback."""
+        detail = "Something went wrong on our side."
+        body = _body(HTTPStatus.INTERNAL_SERVER_ERROR, "Internal server error", detail)
+        return _respond(body)
 
 
 def _problem_from(detail: Mapping[str, Any]) -> QueryProblem:
@@ -39,8 +86,43 @@ def _invalid(problems: Sequence[QueryProblem]) -> JSONResponse:
     params = ", ".join(problem.param for problem in problems)
     body = InvalidQueryOut(
         title="Invalid request",
-        status=_UNPROCESSABLE,
+        status=HTTPStatus.UNPROCESSABLE_ENTITY,
         detail=f"Check these query parameters: {params}.",
         errors=[QueryProblemOut(param=p.param, message=p.message) for p in problems],
     )
-    return JSONResponse(body.model_dump(), status_code=_UNPROCESSABLE, media_type=PROBLEM_JSON)
+    return _respond(body)
+
+
+def _loading(error: LoadingInProgressError) -> JSONResponse:
+    retry = _retry(error.retry_after)
+    detail = f"Loaded {error.months_loaded} of {error.months_total} months; {retry}."
+    body = LoadingOut(
+        title="Data is being loaded from AEMET",
+        status=HTTPStatus.SERVICE_UNAVAILABLE,
+        detail=detail,
+        months_loaded=error.months_loaded,
+        months_total=error.months_total,
+    )
+    return _respond(body, retry_after=error.retry_after)
+
+
+def _body(status: HTTPStatus, title: str, detail: str) -> ProblemOut:
+    return ProblemOut(title=title, status=status, detail=detail)
+
+
+def _respond(body: ProblemOut, *, retry_after: timedelta | None = None) -> JSONResponse:
+    headers = {}
+    if retry_after is not None:
+        headers["Retry-After"] = str(_whole_seconds(retry_after))
+    return JSONResponse(
+        body.model_dump(), status_code=body.status, headers=headers, media_type=PROBLEM_JSON
+    )
+
+
+def _retry(wait: timedelta) -> str:
+    return f"retry after {_whole_seconds(wait)} s"
+
+
+def _whole_seconds(wait: timedelta) -> int:
+    """Retry-After takes whole seconds; round up, so a retry never comes too early."""
+    return max(1, math.ceil(wait.total_seconds()))

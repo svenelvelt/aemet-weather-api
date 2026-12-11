@@ -77,3 +77,19 @@ class QueryProblemOut(BaseModel):
 
 class InvalidQueryOut(ProblemOut):
     errors: list[QueryProblemOut]
+
+
+class LoadingOut(ProblemOut):
+    """Months are still loading from AEMET; retrying the same request continues."""
+
+    months_loaded: int
+    months_total: int
+
+
+class StationOut(BaseModel):
+    id: str
+    name: str
+
+
+class HealthOut(BaseModel):
+    status: str
