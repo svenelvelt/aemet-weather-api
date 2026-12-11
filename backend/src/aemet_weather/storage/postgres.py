@@ -2,8 +2,10 @@
 
 from collections.abc import Sequence
 from datetime import datetime
+from typing import Any
 
-from sqlalchemy import delete, insert, select
+from sqlalchemy import Delete, Row, delete, insert, select
+from sqlalchemy.dialects.postgresql import Insert
 from sqlalchemy.dialects.postgresql import insert as upsert
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -20,78 +22,103 @@ class PostgresStore:
         self._engine = engine
 
     async def chunks(self, station_id: str, period: TimeRange) -> dict[datetime, Chunk]:
+        columns = tables.chunks.c
         query = select(tables.chunks).where(
-            tables.chunks.c.station_id == station_id,
-            tables.chunks.c.month_start >= month_of(period.start).start,
-            tables.chunks.c.month_start < period.end,
+            columns.station_id == station_id,
+            columns.month_start >= month_of(period.start).start,
+            columns.month_start < period.end,
         )
         async with self._engine.connect() as connection:
             rows = await connection.execute(query)
-            return {
-                row.month_start: Chunk(
-                    row.station_id, row.month_start, row.row_count, row.fetched_at, row.station_name
-                )
-                for row in rows
-            }
+            stored = [_chunk_from(row) for row in rows]
+
+        return {chunk.month_start: chunk for chunk in stored}
 
     async def save_month(self, chunk: Chunk, observations: Sequence[Observation]) -> None:
         chunk.check_matches(observations)
-        month = month_of(chunk.month_start)
+        delete_month = _delete_month(chunk.station_id, month_of(chunk.month_start))
+        rows = [_row_of(observation) for observation in observations]
+        upsert_chunk = _upsert_chunk(chunk)
+
         async with self._engine.begin() as connection:  # one transaction: all or nothing
-            await connection.execute(
-                delete(tables.observations).where(
-                    tables.observations.c.station_id == chunk.station_id,
-                    tables.observations.c.observed_at >= month.start,
-                    tables.observations.c.observed_at < month.end,
-                )
-            )
-            if observations:
-                await connection.execute(
-                    insert(tables.observations),
-                    [
-                        {
-                            "station_id": o.station_id,
-                            "observed_at": o.observed_at,
-                            "temperature": o.temperature,
-                            "pressure": o.pressure,
-                            "wind_speed": o.wind_speed,
-                        }
-                        for o in observations
-                    ],
-                )
-            new_chunk = upsert(tables.chunks).values(
-                station_id=chunk.station_id,
-                month_start=chunk.month_start,
-                row_count=chunk.row_count,
-                station_name=chunk.station_name,
-                fetched_at=chunk.fetched_at,
-            )
-            await connection.execute(
-                new_chunk.on_conflict_do_update(
-                    index_elements=[tables.chunks.c.station_id, tables.chunks.c.month_start],
-                    set_={
-                        "row_count": new_chunk.excluded.row_count,
-                        "station_name": new_chunk.excluded.station_name,
-                        "fetched_at": new_chunk.excluded.fetched_at,
-                    },
-                )
-            )
+            await connection.execute(delete_month)
+            if rows:
+                await connection.execute(insert(tables.observations), rows)
+            await connection.execute(upsert_chunk)
 
     async def observations(self, station_id: str, period: TimeRange) -> list[Observation]:
+        columns = tables.observations.c
         query = (
             select(tables.observations)
             .where(
-                tables.observations.c.station_id == station_id,
-                tables.observations.c.observed_at >= period.start,
-                tables.observations.c.observed_at < period.end,
+                columns.station_id == station_id,
+                columns.observed_at >= period.start,
+                columns.observed_at < period.end,
             )
-            .order_by(tables.observations.c.observed_at)
+            .order_by(columns.observed_at)
         )
         async with self._engine.connect() as connection:
             rows = await connection.execute(query)
-            return [
-                Observation(
-                    row.station_id, row.observed_at, row.temperature, row.pressure, row.wind_speed
-                )
-                for row in rows
-            ]
+            stored = [_observation_from(row) for row in rows]
+
+        return stored
+
+
+def _delete_month(station_id: str, month: TimeRange) -> Delete:
+    """Delete a station's readings within one month."""
+    columns = tables.observations.c
+    return delete(tables.observations).where(
+        columns.station_id == station_id,
+        columns.observed_at >= month.start,
+        columns.observed_at < month.end,
+    )
+
+
+def _upsert_chunk(chunk: Chunk) -> Insert:
+    """Insert the chunk's record, or overwrite the one already stored for its month."""
+    new_chunk = upsert(tables.chunks).values(
+        station_id=chunk.station_id,
+        month_start=chunk.month_start,
+        row_count=chunk.row_count,
+        station_name=chunk.station_name,
+        fetched_at=chunk.fetched_at,
+    )
+    columns = tables.chunks.c
+    return new_chunk.on_conflict_do_update(
+        index_elements=[columns.station_id, columns.month_start],
+        set_={
+            "row_count": new_chunk.excluded.row_count,
+            "station_name": new_chunk.excluded.station_name,
+            "fetched_at": new_chunk.excluded.fetched_at,
+        },
+    )
+
+
+def _row_of(observation: Observation) -> dict[str, Any]:
+    return {
+        "station_id": observation.station_id,
+        "observed_at": observation.observed_at,
+        "temperature": observation.temperature,
+        "pressure": observation.pressure,
+        "wind_speed": observation.wind_speed,
+    }
+
+
+def _chunk_from(row: Row[Any]) -> Chunk:
+    return Chunk(
+        station_id=row.station_id,
+        month_start=row.month_start,
+        row_count=row.row_count,
+        fetched_at=row.fetched_at,
+        station_name=row.station_name,
+    )
+
+
+def _observation_from(row: Row[Any]) -> Observation:
+    return Observation(
+        station_id=row.station_id,
+        observed_at=row.observed_at,
+        temperature=row.temperature,
+        pressure=row.pressure,
+        wind_speed=row.wind_speed,
+    )

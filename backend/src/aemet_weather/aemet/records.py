@@ -83,10 +83,13 @@ def parse_records(raw: object, station_id: str) -> tuple[str | None, list[Observ
         raise AemetInvalidResponseError(
             f"unreadable AEMET data for station {station_id}: {error}"
         ) from error
-    if foreign := {r.identificacion for r in records} - {station_id}:
+
+    foreign = {r.identificacion for r in records} - {station_id}
+    if foreign:
         raise AemetInvalidResponseError(
             f"AEMET data for station {station_id} contains stations {sorted(foreign)}"
         )
+
     station_name = records[0].nombre if records else None
     observations = [
         Observation(

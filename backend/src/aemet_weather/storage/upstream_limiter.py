@@ -5,7 +5,7 @@ import logging
 import time
 from datetime import datetime, timedelta
 
-from sqlalchemy import delete, func, insert, select, update
+from sqlalchemy import Select, delete, func, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from aemet_weather.ports import CallSlot, NoCallSlotError
@@ -63,12 +63,14 @@ class UpstreamRateLimiter:
                 await asyncio.sleep(wait)
 
     async def record(self, slot: CallSlot, outcome: str, duration: timedelta) -> None:
+        duration_ms = round(duration / timedelta(milliseconds=1))
+        statement = (
+            update(tables.upstream_calls)
+            .where(tables.upstream_calls.c.id == slot.id)
+            .values(outcome=outcome, duration_ms=duration_ms)
+        )
         async with self._engine.begin() as connection:
-            await connection.execute(
-                update(tables.upstream_calls)
-                .where(tables.upstream_calls.c.id == slot.id)
-                .values(outcome=outcome, duration_ms=round(duration / timedelta(milliseconds=1)))
-            )
+            await connection.execute(statement)
 
     async def _reserve(self, station_id: str, month_start: datetime) -> CallSlot:
         """Reserve a call, or raise NoCallSlotError saying when one frees up.
@@ -76,28 +78,41 @@ class UpstreamRateLimiter:
         One transaction holding the advisory lock until it ends, so callers on
         every replica take turns.
         """
-        calls = tables.upstream_calls
+        take_turn = select(func.pg_advisory_xact_lock(_LOCK_ID))
+        delete_old_calls = delete(tables.upstream_calls).where(
+            tables.upstream_calls.c.called_at < func.clock_timestamp() - _KEEP_CALLS_FOR
+        )
+        time_until_free = self._time_until_free()
+        reserve_call = (
+            insert(tables.upstream_calls)
+            .values(
+                called_at=func.clock_timestamp(), station_id=station_id, month_start=month_start
+            )
+            .returning(tables.upstream_calls.c.id)
+        )
+
         async with self._engine.begin() as connection:
-            await connection.execute(select(func.pg_advisory_xact_lock(_LOCK_ID)))
-            await connection.execute(
-                delete(calls).where(calls.c.called_at < func.clock_timestamp() - _KEEP_CALLS_FOR)
-            )
-            # The limit-th newest call in the window: while it is in the window,
-            # all calls are in use, and a slot frees up when it leaves.
-            free_in: timedelta | None = await connection.scalar(
-                select(calls.c.called_at + self._window - func.clock_timestamp())
-                .where(calls.c.called_at > func.clock_timestamp() - self._window)
-                .order_by(calls.c.called_at.desc())
-                .offset(self._limit - 1)
-                .limit(1)
-            )
+            await connection.execute(take_turn)
+            await connection.execute(delete_old_calls)
+            free_in: timedelta | None = await connection.scalar(time_until_free)
             if free_in is not None:
                 raise NoCallSlotError(free_in)
-            inserted = await connection.execute(
-                insert(calls)
-                .values(
-                    called_at=func.clock_timestamp(), station_id=station_id, month_start=month_start
-                )
-                .returning(calls.c.id)
-            )
-            return CallSlot(inserted.scalar_one())
+            reserved = await connection.execute(reserve_call)
+            slot_id = reserved.scalar_one()
+
+        return CallSlot(slot_id)
+
+    def _time_until_free(self) -> Select[tuple[timedelta]]:
+        """How long until a call is free, or no row while one is free now.
+
+        Finds the limit-th newest call in the window: while it is in the
+        window, all calls are in use, and a slot frees up when it leaves.
+        """
+        called_at = tables.upstream_calls.c.called_at
+        return (
+            select(called_at + self._window - func.clock_timestamp())
+            .where(called_at > func.clock_timestamp() - self._window)
+            .order_by(called_at.desc())
+            .offset(self._limit - 1)
+            .limit(1)
+        )

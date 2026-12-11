@@ -75,12 +75,16 @@ def _midnights(first: date, step: Callable[[date], date], end: datetime) -> list
     Midnight exists exactly once on every Madrid day (clocks change at 02:00 and
     03:00), so attaching the zone to a local midnight is never ambiguous.
     """
-    day = first
     starts: list[datetime] = []
-    while (start := datetime.combine(day, time(), tzinfo=MADRID)) < end:
-        starts.append(start)
+    day = first
+    while _midnight(day) < end:
+        starts.append(_midnight(day))
         day = step(day)
     return starts
+
+
+def _midnight(day: date) -> datetime:
+    return datetime.combine(day, time(), tzinfo=MADRID)
 
 
 def _local_date(instant: datetime) -> date:
@@ -99,22 +103,35 @@ def _bucket_means(
     observations: Sequence[Observation], starts: Sequence[datetime], fields: Sequence[Field]
 ) -> list[DataPoint]:
     """Average each field per bucket. `observations` must lie within the buckets."""
-    values = pd.DataFrame(
-        {field: [o.value(field) for o in observations] for field in fields}, dtype="float64"
-    )
+    columns = {}
+    for field in fields:
+        columns[field] = [o.value(field) for o in observations]
+    values = pd.DataFrame(columns, dtype="float64")
+
     bucket_starts = pd.DatetimeIndex([start.astimezone(UTC) for start in starts], tz=UTC)
     observed_at = pd.DatetimeIndex([o.observed_at for o in observations], tz=UTC)
     # Each observation belongs to the last bucket starting at or before it.
     bucket = bucket_starts.searchsorted(observed_at, side="right") - 1
+    # Buckets without observations get a row of NaN, so gaps stay visible.
     means = values.groupby(bucket).mean().reindex(range(len(starts)))
-    return [
-        DataPoint(start, {field: _rounded(mean) for field, mean in zip(fields, row, strict=True)})
-        for start, row in zip(starts, means.to_numpy(), strict=True)
-    ]
+
+    points = []
+    for start, row in zip(starts, means.to_numpy(), strict=True):
+        points.append(_point(start, fields, row.tolist()))
+    return points
+
+
+def _point(start: datetime, fields: Sequence[Field], means: Sequence[float]) -> DataPoint:
+    values = {}
+    for field, mean in zip(fields, means, strict=True):
+        values[field] = _rounded(mean)
+    return DataPoint(start, values)
 
 
 def _rounded(mean: float) -> float | None:
     if math.isnan(mean):
         return None
-    # A small negative mean rounds to -0.0; `or` turns it into 0.0 for the output.
-    return round(float(mean), _DECIMALS) or 0.0
+    rounded = round(float(mean), _DECIMALS)
+    if rounded == 0:
+        return 0.0  # a small negative mean rounds to -0.0, which would print as "-0.0"
+    return rounded

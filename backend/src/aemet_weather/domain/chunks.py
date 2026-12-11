@@ -38,9 +38,7 @@ class Chunk:
     def __post_init__(self) -> None:
         require_utc(self.month_start, "month_start")
         require_utc(self.fetched_at, "fetched_at")
-        if self.month_start != datetime(
-            self.month_start.year, self.month_start.month, 1, tzinfo=UTC
-        ):
+        if self.month_start != month_of(self.month_start).start:
             raise ValueError(
                 f"month_start must be the first instant of a UTC month, got {self.month_start}"
             )

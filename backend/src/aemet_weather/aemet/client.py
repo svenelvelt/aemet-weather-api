@@ -82,40 +82,49 @@ class AemetClient:
                 "AEMET serves at most 31 days per call, "
                 f"got {period.start.isoformat()} to {period.end.isoformat()}"
             )
+
         index, remaining_calls = await self._index(station_id, period)
         if index.estado == HTTPStatus.NOT_FOUND:
             return FetchResult(None, [], remaining_calls)
         if index.datos is None:
             raise AemetInvalidResponseError(f"AEMET gave no datos link for station {station_id}")
+
         station_name, observations = await self._download(index.datos, station_id)
         # AEMET's range includes both ends; keep ours half-open even if it sends more.
-        return FetchResult(station_name, period.select(observations), remaining_calls)
+        in_period = period.select(observations)
+        return FetchResult(station_name, in_period, remaining_calls)
 
     async def _index(self, station_id: str, period: TimeRange) -> tuple[_Envelope, int | None]:
         """Step one: ask for the records, get a `datos` link (or 404: no data)."""
-        # AEMET includes both ends, so stop one second before our exclusive end.
-        url = (
-            f"{self._base_url}/api/antartida/datos"
-            f"/fechaini/{_aemet_time(period.start)}"
-            f"/fechafin/{_aemet_time(period.end - _ONE_SECOND)}"
-            f"/estacion/{quote(station_id, safe='')}"
-        )
+        url = self._index_url(station_id, period)
+        headers = {"api_key": self._api_key.get_secret_value()}
         started = time.perf_counter()
-        response = await self._get(url, headers={"api_key": self._api_key.get_secret_value()})
+        response = await self._get(url, headers=headers)
+
         envelope = _parse_envelope(read_json(response.content))
         remaining_calls = _remaining_calls(response.headers.get(_QUOTA_HEADER))
+        remaining = "?" if remaining_calls is None else str(remaining_calls)
         logger.info(
             "AEMET index %s %s..%s: estado=%s remaining=%s in %.0f ms",
             station_id,
             period.start.isoformat(),
             period.end.isoformat(),
             envelope.estado,
-            "?" if remaining_calls is None else remaining_calls,
-            (time.perf_counter() - started) * 1000,
+            remaining,
+            _elapsed_ms(started),
         )
+
         if envelope.estado not in {HTTPStatus.OK, HTTPStatus.NOT_FOUND}:
             raise _error_for(envelope, station_id)
         return envelope, remaining_calls
+
+    def _index_url(self, station_id: str, period: TimeRange) -> str:
+        # AEMET includes both ends, so stop one second before our exclusive end.
+        first = _aemet_time(period.start)
+        last = _aemet_time(period.end - _ONE_SECOND)
+        station = quote(station_id, safe="")
+        path = f"/api/antartida/datos/fechaini/{first}/fechafin/{last}/estacion/{station}"
+        return self._base_url + path
 
     async def _download(
         self, datos_url: str, station_id: str
@@ -125,16 +134,14 @@ class AemetClient:
         response = await self._get(datos_url)
         raw = read_json(response.content)
         if isinstance(raw, dict):  # an error envelope instead of a list of records
-            envelope = _parse_envelope(raw)
-            if envelope.estado == HTTPStatus.NOT_FOUND:
-                raise AemetDataExpiredError(f"AEMET datos link expired for station {station_id}")
-            raise _error_for(envelope, station_id)
+            raise _error_for(_parse_envelope(raw), station_id)
+
         station_name, observations = parse_records(raw, station_id)
         logger.info(
             "AEMET datos %s: %d records in %.0f ms",
             station_id,
             len(observations),
-            (time.perf_counter() - started) * 1000,
+            _elapsed_ms(started),
         )
         return station_name, observations
 
@@ -148,6 +155,11 @@ class AemetClient:
         if response.is_server_error:
             raise AemetUnavailableError(f"AEMET answered HTTP {response.status_code}")
         return response
+
+
+def _elapsed_ms(started: float) -> float:
+    """Milliseconds since a `time.perf_counter()` reading."""
+    return (time.perf_counter() - started) * 1000
 
 
 def _aemet_time(instant: datetime) -> str:
@@ -182,7 +194,10 @@ def _error_for(envelope: _Envelope, station_id: str) -> AemetError:
             return AemetRateLimitedError(detail)
         case HTTPStatus.BAD_REQUEST:
             return AemetBadRequestError(detail)
-        case estado if 500 <= estado < 600:
+        case HTTPStatus.NOT_FOUND:
+            # Only step two gets here: step one's 404 means "no data" and is handled before.
+            return AemetDataExpiredError(f"AEMET datos link expired for station {station_id}")
+        case estado if httpx.codes.is_server_error(estado):
             return AemetUnavailableError(detail)
         case _:
             return AemetInvalidResponseError(detail)
