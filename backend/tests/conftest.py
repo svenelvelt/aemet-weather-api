@@ -1,10 +1,13 @@
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Final
 
 import pytest
 from alembic import command
 from alembic.config import Config
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from testcontainers.community.postgres import PostgresContainer
 
 BACKEND: Final = Path(__file__).parent.parent
@@ -37,3 +40,15 @@ def alembic_config(url: str) -> Config:
     # Keep pytest's logging setup: alembic.ini's would replace it mid-run.
     config.attributes["configure_logging"] = False
     return config
+
+
+@asynccontextmanager
+async def empty_database(url: str) -> AsyncIterator[AsyncEngine]:
+    """An engine on the shared test database, with every table emptied first."""
+    engine = create_async_engine(url)
+    try:
+        async with engine.begin() as connection:
+            await connection.execute(text("TRUNCATE observations, chunks, upstream_calls"))
+        yield engine
+    finally:
+        await engine.dispose()

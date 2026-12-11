@@ -44,10 +44,12 @@ class ObservationStore(Protocol):
         ...
 
     async def save_month(self, chunk: Chunk, observations: Sequence[Observation]) -> None:
-        """Store one fetched month and its chunk record, all or nothing.
+        """Store one fetched month, all or nothing.
 
-        Saving a month again replaces it: the source is the truth, so readings
-        it no longer sends are dropped. `chunk.row_count` is `len(observations)`.
+        `chunk` is the new record for the month and `observations` its readings,
+        both from the same fetch; they replace whatever was stored for that
+        station and month. The source is the truth, so readings it no longer
+        sends are dropped. Raises ValueError if the two don't match.
         """
         ...
 

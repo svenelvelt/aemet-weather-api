@@ -22,6 +22,7 @@ class InMemoryStore:
         return {key[1]: self._chunks[key] for key in keys if key in self._chunks}
 
     async def save_month(self, chunk: Chunk, observations: Sequence[Observation]) -> None:
+        chunk.check_matches(observations)
         month = month_of(chunk.month_start)
         for key in [k for k in self._observations if k[0] == chunk.station_id]:
             if month.contains(key[1]):

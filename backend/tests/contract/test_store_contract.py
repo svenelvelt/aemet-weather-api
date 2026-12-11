@@ -1,5 +1,6 @@
 """What every ObservationStore must do. Runs against each implementation."""
 
+from collections.abc import AsyncIterator
 from datetime import datetime
 
 import pytest
@@ -8,7 +9,9 @@ from aemet_weather.domain.chunks import Chunk, ChunkStatus
 from aemet_weather.domain.models import Observation
 from aemet_weather.domain.ranges import TimeRange
 from aemet_weather.ports import ObservationStore
+from aemet_weather.storage.postgres import PostgresStore
 from tests.builders import TEN_MINUTES, utc
+from tests.conftest import empty_database
 from tests.fakes import InMemoryStore
 
 pytestmark = pytest.mark.anyio
@@ -18,10 +21,19 @@ FEBRUARY = TimeRange(utc(2025, 2, 1), utc(2025, 3, 1))
 FETCHED_AT = utc(2026, 12, 11, 9)
 
 
-@pytest.fixture(params=["memory"])
-def store(request: pytest.FixtureRequest) -> ObservationStore:
-    # Postgres joins the params later, so the fake and the real store pass the same tests.
-    return InMemoryStore()
+@pytest.fixture(params=["memory", pytest.param("postgres", marks=pytest.mark.integration)])
+def backing(request: pytest.FixtureRequest) -> str | None:
+    """The database URL for the Postgres run (started only then), None for the fake."""
+    return request.getfixturevalue("database_url") if request.param == "postgres" else None
+
+
+@pytest.fixture
+async def store(backing: str | None) -> AsyncIterator[ObservationStore]:
+    if backing is None:
+        yield InMemoryStore()
+        return
+    async with empty_database(backing) as engine:
+        yield PostgresStore(engine)
 
 
 def reading(station_id: str, at: datetime, temperature: float = -1.0) -> Observation:
@@ -130,3 +142,12 @@ async def test_chunks_are_the_stored_months_overlapping_the_period(
 async def test_months_never_saved_have_no_chunk(store: ObservationStore) -> None:
     assert await store.chunks("89064", JANUARY) == {}
     assert await store.observations("89064", JANUARY) == []
+
+
+async def test_readings_that_do_not_match_the_month_are_refused(store: ObservationStore) -> None:
+    february_reading = [reading("89064", FEBRUARY.start)]
+
+    with pytest.raises(ValueError, match="outside"):
+        await store.save_month(chunk_for("89064", JANUARY, february_reading), february_reading)
+
+    assert await store.chunks("89064", JANUARY) == {}

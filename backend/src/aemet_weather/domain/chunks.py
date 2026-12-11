@@ -1,11 +1,13 @@
 """Stored months of a station and when to ask AEMET for them again."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from enum import StrEnum
 from typing import assert_never
 
-from aemet_weather.domain.ranges import TimeRange
+from aemet_weather.domain.models import Observation
+from aemet_weather.domain.ranges import TimeRange, month_of
 from aemet_weather.domain.time_rules import require_utc
 
 
@@ -48,6 +50,27 @@ class Chunk:
     @property
     def status(self) -> ChunkStatus:
         return ChunkStatus.DATA if self.row_count else ChunkStatus.EMPTY
+
+    def check_matches(self, observations: Sequence[Observation]) -> None:
+        """Check that `observations` are exactly the readings this chunk describes.
+
+        That is: its station, its month, and `row_count` of them. Saving a month
+        replaces it, so a reading outside it would never be replaced, and
+        `row_count` decides whether the month counts as having data.
+        """
+        month = month_of(self.month_start)
+        for observation in observations:
+            if observation.station_id != self.station_id:
+                raise ValueError(
+                    f"a reading of station {observation.station_id} in a chunk of {self.station_id}"
+                )
+            if not month.contains(observation.observed_at):
+                raise ValueError(
+                    f"a reading at {observation.observed_at.isoformat()} is outside the month "
+                    f"of {self.month_start.isoformat()}"
+                )
+        if len(observations) != self.row_count:
+            raise ValueError(f"row_count is {self.row_count}, got {len(observations)} readings")
 
 
 @dataclass(frozen=True, slots=True)

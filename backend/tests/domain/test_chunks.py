@@ -3,8 +3,9 @@ from datetime import date, datetime, timedelta
 import pytest
 
 from aemet_weather.domain.chunks import Chunk, ChunkStatus, FreshnessPolicy
+from aemet_weather.domain.models import Observation
 from aemet_weather.domain.ranges import TimeRange
-from tests.builders import utc
+from tests.builders import observation, utc
 
 NOW = utc(2026, 12, 11, 12)
 DATA_FROM = date(1988, 1, 1)
@@ -30,7 +31,7 @@ def test_chunk_status_follows_its_row_count() -> None:
     assert chunk(month(2025, 1), 0, NOW).status is ChunkStatus.EMPTY
 
 
-def test_chunk_status_values_are_the_words_stored_in_the_database() -> None:
+def test_chunk_status_values_are_the_words_used_in_the_audit_log() -> None:
     assert [s.value for s in ChunkStatus] == ["data", "empty"]
 
 
@@ -193,3 +194,29 @@ def test_a_chunk_for_another_month_is_a_bug() -> None:
 def test_now_must_be_utc() -> None:
     with pytest.raises(ValueError, match="now"):
         should_fetch(month(2025, 1), None, now=datetime(2026, 12, 11))  # noqa: DTZ001
+
+
+def test_observations_of_the_chunks_station_and_month_match_it() -> None:
+    readings = [observation(utc(2025, 1, 1)), observation(utc(2025, 1, 31, 23, 50))]
+
+    chunk(month(2025, 1), 2, NOW).check_matches(readings)
+
+
+@pytest.mark.parametrize(
+    ("readings", "message"),
+    [
+        pytest.param([observation(utc(2025, 2, 1))], "outside", id="next month"),
+        pytest.param([observation(utc(2024, 12, 31, 23, 50))], "outside", id="previous month"),
+        pytest.param(
+            [Observation("89070", utc(2025, 1, 1), None, None, None)], "station", id="other station"
+        ),
+        pytest.param([], "row_count", id="fewer readings than row_count"),
+    ],
+)
+def test_observations_that_do_not_match_the_chunk_are_refused(
+    readings: list[Observation], message: str
+) -> None:
+    expected_rows = len(readings) or 1
+
+    with pytest.raises(ValueError, match=message):
+        chunk(month(2025, 1), expected_rows, NOW).check_matches(readings)
