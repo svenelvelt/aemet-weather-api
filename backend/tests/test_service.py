@@ -16,6 +16,8 @@ from aemet_weather.ports import (
     ObservationSource,
     ObservationStore,
     SourceError,
+    is_outage,
+    is_retryable,
 )
 from aemet_weather.resilience.circuit_breaker import CircuitBreaker
 from aemet_weather.resilience.retry import RetryPolicy
@@ -79,9 +81,9 @@ class Setup:
             source=source or self.source,
             store=self.store,
             limiter=self.limiter,
-            retry=RetryPolicy(lambda e: isinstance(e, SourceError) and e.retryable, sleep=no_sleep),
+            retry=RetryPolicy(is_retryable, sleep=no_sleep),
             breaker=CircuitBreaker(
-                lambda e: isinstance(e, SourceError) and e.outage,
+                is_outage,
                 failure_threshold=self.failure_threshold,
             ),
             freshness=FreshnessPolicy(),

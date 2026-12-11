@@ -1,0 +1,83 @@
+"""The app factory: settings in, a FastAPI app with its shared resources out."""
+
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from datetime import timedelta
+from typing import Final
+
+import httpx
+from fastapi import FastAPI
+from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+
+from aemet_weather import __version__
+from aemet_weather.aemet.client import AemetClient
+from aemet_weather.api.dependencies import Resources
+from aemet_weather.ports import is_outage, is_retryable
+from aemet_weather.resilience.circuit_breaker import CircuitBreaker
+from aemet_weather.resilience.retry import RetryPolicy
+from aemet_weather.service import WeatherService
+from aemet_weather.settings import Settings
+from aemet_weather.storage.postgres import PostgresStore
+from aemet_weather.storage.upstream_limiter import UpstreamRateLimiter
+
+# A month of AEMET records (about 2.5 MB) normally downloads in about 1 s.
+_AEMET_TIMEOUT: Final = httpx.Timeout(30, connect=5)
+_RATE_LIMIT_WINDOW: Final = timedelta(minutes=1)
+
+
+def create_app(settings: Settings) -> FastAPI:
+    app = FastAPI(title="AEMET Antarctic weather", version=__version__, lifespan=_lifespan)
+    app.state.settings = settings
+    return app
+
+
+def app_from_environment() -> FastAPI:
+    """The app configured from the environment.
+
+    Run it with `uvicorn --factory aemet_weather.main:app_from_environment`.
+    """
+    return create_app(Settings())
+
+
+@asynccontextmanager
+async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
+    """Create the shared HTTP client and database engine at startup; close them at shutdown.
+
+    The engine connects lazily, so startup doesn't need the database; the
+    readiness check reports whether it answers.
+    """
+    settings: Settings = app.state.settings
+    engine = create_async_engine(
+        settings.database_url.get_secret_value(),
+        pool_size=settings.db_pool_size,
+        pool_pre_ping=True,
+    )
+    try:
+        async with httpx.AsyncClient(timeout=_AEMET_TIMEOUT) as http:
+            service = build_service(settings, http, engine)
+            app.state.resources = Resources(settings, engine, service)
+            yield
+    finally:
+        await engine.dispose()
+
+
+def build_service(
+    settings: Settings, http: httpx.AsyncClient, engine: AsyncEngine
+) -> WeatherService:
+    """Wire the weather service to AEMET and Postgres, as the settings say."""
+    source = AemetClient(http, settings.aemet_api_key, settings.aemet_base_url)
+    limiter = UpstreamRateLimiter(
+        engine,
+        limit=settings.rate_limit_per_minute,
+        window=_RATE_LIMIT_WINDOW,
+        max_wait=timedelta(seconds=settings.rate_limit_max_wait_seconds),
+    )
+    return WeatherService(
+        source=source,
+        store=PostgresStore(engine),
+        limiter=limiter,
+        retry=RetryPolicy(is_retryable),
+        breaker=CircuitBreaker(is_outage),
+        freshness=settings.freshness_policy(),
+        limits=settings.load_limits(),
+    )

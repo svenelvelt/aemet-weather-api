@@ -18,7 +18,7 @@ from aemet_weather.domain.chunks import FreshnessPolicy
 from aemet_weather.domain.models import Aggregation, Field, Station
 from aemet_weather.domain.ranges import TimeRange, month_of
 from aemet_weather.domain.time_rules import parse_instant
-from aemet_weather.ports import SourceError
+from aemet_weather.ports import is_outage, is_retryable
 from aemet_weather.resilience.circuit_breaker import CircuitBreaker
 from aemet_weather.resilience.retry import RetryPolicy
 from aemet_weather.service import WeatherQuery, WeatherService
@@ -97,8 +97,8 @@ async def service(engine: AsyncEngine) -> AsyncIterator[WeatherService]:
             source=AemetClient(http, SecretStr("test-key"), BASE_URL),
             store=PostgresStore(engine),
             limiter=UpstreamRateLimiter(engine),
-            retry=RetryPolicy(lambda e: isinstance(e, SourceError) and e.retryable),
-            breaker=CircuitBreaker(lambda e: isinstance(e, SourceError) and e.outage),
+            retry=RetryPolicy(is_retryable),
+            breaker=CircuitBreaker(is_outage),
             freshness=FreshnessPolicy(),
             clock=lambda: NOW,
         )

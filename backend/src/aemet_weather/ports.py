@@ -29,6 +29,16 @@ class InvalidSourceResponseError(SourceError):
     """The source answered with something that can't be parsed or trusted."""
 
 
+def is_retryable(error: Exception) -> bool:
+    """The rule for the retry policy: retry a source's errors marked retryable."""
+    return isinstance(error, SourceError) and error.retryable
+
+
+def is_outage(error: Exception) -> bool:
+    """The rule for the circuit breaker: count a source's errors marked as outages."""
+    return isinstance(error, SourceError) and error.outage
+
+
 @dataclass(frozen=True, slots=True)
 class FetchResult:
     """What a source returned for one station and period.

@@ -17,7 +17,7 @@ from aemet_weather.aemet.errors import (
     AemetUnavailableError,
 )
 from aemet_weather.domain.ranges import TimeRange
-from aemet_weather.ports import InvalidSourceResponseError, SourceError
+from aemet_weather.ports import InvalidSourceResponseError, SourceError, is_outage, is_retryable
 from tests.builders import aemet_fixture, utc
 
 pytestmark = pytest.mark.anyio
@@ -334,3 +334,19 @@ async def test_an_auth_failure_is_logged_as_critical_without_the_key(
 
     assert any(r.levelno == logging.CRITICAL for r in caplog.records)
     assert API_KEY not in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("error", "retryable", "outage"),
+    [
+        (AemetUnavailableError("down"), True, True),
+        (AemetDataExpiredError("expired"), True, False),
+        (AemetRateLimitedError("quota"), False, True),
+        (AemetInvalidResponseError("garbage"), False, False),
+        (RuntimeError("a bug"), False, False),
+    ],
+)
+def test_the_retry_and_circuit_rules_read_the_error_flags(
+    error: Exception, retryable: bool, outage: bool
+) -> None:
+    assert (is_retryable(error), is_outage(error)) == (retryable, outage)
