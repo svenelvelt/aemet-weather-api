@@ -1,0 +1,5 @@
+# Only what the build needs: no local installs, builds or reports.
+node_modules
+dist
+coverage
+*.tsbuildinfo
