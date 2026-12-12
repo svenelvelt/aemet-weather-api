@@ -15,7 +15,7 @@ from aemet_weather.aemet.client import AemetClient
 from aemet_weather.api.dependencies import Resources
 from aemet_weather.api.errors import add_error_handlers
 from aemet_weather.api.middleware import add_request_middleware
-from aemet_weather.api.routes import health_router, router
+from aemet_weather.api.routes import health_router, operation_id, router
 from aemet_weather.logs import configure_logging
 from aemet_weather.ports import is_outage, is_retryable
 from aemet_weather.resilience.circuit_breaker import CircuitBreaker
@@ -39,7 +39,12 @@ _RATE_LIMIT_WINDOW: Final = timedelta(minutes=1)
 
 def create_app(settings: Settings, *, tracing: TracerProvider | None = None) -> FastAPI:
     """The app, not yet started. With `tracing`, it traces requests, AEMET calls and queries."""
-    app = FastAPI(title="AEMET Antarctic weather", version=__version__, lifespan=_lifespan)
+    app = FastAPI(
+        title="AEMET Antarctic weather",
+        version=__version__,
+        lifespan=_lifespan,
+        generate_unique_id_function=operation_id,
+    )
     app.state.settings = settings
     app.state.tracing = tracing
     if tracing is not None:

@@ -222,3 +222,65 @@ async def test_the_api_documentation_describes_the_weather_endpoint(
     params = {param["name"] for param in operation["parameters"]}
     assert params == {"start", "end", "station", "aggregation", "fields"}
     assert "application/problem+json" in operation["responses"]["422"]["content"]
+
+
+@pytest.mark.parametrize(("status", "model"), [("422", "InvalidQueryOut"), ("502", "ProblemOut")])
+async def test_the_api_documentation_gives_each_error_its_problem_details_schema(
+    client: httpx.AsyncClient, status: str, model: str
+) -> None:
+    response = await client.get("/openapi.json")
+
+    operation = response.json()["paths"][URL]["get"]
+    content = operation["responses"][status]["content"]
+    assert content["application/problem+json"]["schema"] == {
+        "$ref": f"#/components/schemas/{model}"
+    }
+
+
+async def test_the_api_documentation_says_a_503_may_or_may_not_report_loading_progress(
+    client: httpx.AsyncClient,
+) -> None:
+    response = await client.get("/openapi.json")
+
+    operation = response.json()["paths"][URL]["get"]
+    content = operation["responses"]["503"]["content"]
+    assert content["application/problem+json"]["schema"] == {
+        "anyOf": [
+            {"$ref": "#/components/schemas/LoadingOut"},
+            {"$ref": "#/components/schemas/ProblemOut"},
+        ]
+    }
+
+
+def allowed_values(schema: dict[str, Any]) -> set[str]:
+    """The values a JSON schema allows: one (`const`) or several (`enum`)."""
+    if "const" in schema:
+        return {schema["const"]}
+    return set(schema["enum"])
+
+
+@pytest.mark.parametrize(
+    ("model", "types"),
+    [
+        ("InvalidQueryOut", {"/problems/invalid-query"}),
+        ("LoadingOut", {"/problems/loading"}),
+        (
+            "ProblemOut",
+            {
+                "/problems/source-unavailable",
+                "/problems/source-invalid-answer",
+                "/problems/store-unavailable",
+                "/problems/internal-error",
+                "about:blank",
+            },
+        ),
+    ],
+)
+async def test_the_api_documentation_lists_the_problem_types_of_each_error_model(
+    client: httpx.AsyncClient, model: str, types: set[str]
+) -> None:
+    response = await client.get("/openapi.json")
+
+    schema = response.json()["components"]["schemas"][model]
+    assert "type" in schema["required"]
+    assert allowed_values(schema["properties"]["type"]) == types

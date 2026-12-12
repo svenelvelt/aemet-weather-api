@@ -21,6 +21,9 @@ dependencies = [
     "uvicorn[standard]>=0.56.0",
 ]
 
+[project.scripts]
+export-openapi = "aemet_weather.openapi_export:main"
+
 [dependency-groups]
 dev = [
     "hypothesis>=6.170",
