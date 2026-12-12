@@ -37,3 +37,21 @@ repos:
         language: system
         types: [python]
         pass_filenames: false
+      - id: frontend-lint
+        name: eslint
+        entry: npm --prefix frontend run -s lint
+        language: system
+        files: ^frontend/
+        pass_filenames: false
+      - id: frontend-format
+        name: prettier
+        entry: npm --prefix frontend run -s format:check
+        language: system
+        files: ^frontend/
+        pass_filenames: false
+      - id: frontend-types
+        name: tsc
+        entry: npm --prefix frontend run -s typecheck
+        language: system
+        files: ^frontend/
+        pass_filenames: false

@@ -24,6 +24,7 @@ htmlcov/
 # Node
 node_modules/
 frontend/dist/
+frontend/coverage/
 *.tsbuildinfo
 
 # Local data

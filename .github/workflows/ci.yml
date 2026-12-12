@@ -68,6 +68,48 @@ jobs:
       # Unit and Postgres integration tests (the runner has Docker).
       - run: uv run pytest --cov --cov-report=term
 
+  frontend:
+    name: Front end lint, types, tests and build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run format:check
+      - run: npm run typecheck
+      - run: npm run coverage
+      - run: npm run build
+
+  api-types:
+    name: Front end types match the API
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: uv sync --locked
+        working-directory: backend
+      - run: uv run export-openapi ../frontend/openapi.json
+        working-directory: backend
+      - run: npm ci && npm run generate:api
+        working-directory: frontend
+      # Fails when the committed types were not regenerated after an API change.
+      - run: git diff --exit-code -- frontend/openapi.json frontend/src/api/generated
+
   dependency-audit:
     name: Dependency audit
     runs-on: ubuntu-latest
@@ -80,6 +122,11 @@ jobs:
       # Every locked package, dev tools included: they run here in CI too.
       - run: uv export --locked --no-emit-project --format requirements-txt -o "$RUNNER_TEMP/requirements.txt"
       - run: uvx pip-audit@2.10.1 -r "$RUNNER_TEMP/requirements.txt" --require-hashes --disable-pip
+      # Only what ships to browsers. The dev tools' findings (cross-spawn on Windows,
+      # js-yaml on untrusted YAML) don't apply here: the type generator, which pins
+      # them, reads only our own OpenAPI JSON.
+      - run: npm audit --omit=dev
+        working-directory: frontend
 
   image:
     name: Docker image and smoke test

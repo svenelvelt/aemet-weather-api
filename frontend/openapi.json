@@ -1,0 +1,548 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "AEMET Antarctic weather",
+    "version": "0.1.0"
+  },
+  "paths": {
+    "/api/v1/weather": {
+      "get": {
+        "summary": "Get Weather",
+        "description": "Observations of the requested stations, raw or averaged in Europe/Madrid time.\n\nThe header `X-Data-Stale: true` says some stored months could not be\nrefreshed from AEMET.",
+        "operationId": "get_weather",
+        "parameters": [
+          {
+            "name": "start",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Inclusive. YYYY-MM-DDTHH:MM:SS, optionally with Z or ±HH:MM; without one it is Madrid time.",
+              "title": "Start"
+            },
+            "description": "Inclusive. YYYY-MM-DDTHH:MM:SS, optionally with Z or ±HH:MM; without one it is Madrid time."
+          },
+          {
+            "name": "end",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Exclusive. YYYY-MM-DDTHH:MM:SS, optionally with Z or ±HH:MM; without one it is Madrid time.",
+              "title": "End"
+            },
+            "description": "Exclusive. YYYY-MM-DDTHH:MM:SS, optionally with Z or ±HH:MM; without one it is Madrid time."
+          },
+          {
+            "name": "station",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1,
+              "description": "Repeat for several.",
+              "title": "Station"
+            },
+            "description": "Repeat for several."
+          },
+          {
+            "name": "aggregation",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Aggregation",
+              "default": "none"
+            }
+          },
+          {
+            "name": "fields",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Field"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Default: all.",
+              "title": "Fields"
+            },
+            "description": "Default: all."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WeatherOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidQueryOut"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidQueryOut"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "502": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/LoadingOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProblemOut"
+                    }
+                  ]
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/LoadingOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProblemOut"
+                    }
+                  ],
+                  "title": "Response 503 Get Weather"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/stations": {
+      "get": {
+        "summary": "Get Stations",
+        "description": "The stations that can be asked for. Answered from configuration, without calling AEMET.",
+        "operationId": "get_stations",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/StationOut"
+                  },
+                  "type": "array",
+                  "title": "Response Get Stations"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/health/live": {
+      "get": {
+        "tags": [
+          "health"
+        ],
+        "summary": "Check Live",
+        "description": "The process is up. Checks nothing else, so a slow database never restarts it.",
+        "operationId": "check_live",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/health/ready": {
+      "get": {
+        "tags": [
+          "health"
+        ],
+        "summary": "Check Ready",
+        "description": "The database answers. Never calls AEMET, so probes spend no quota.",
+        "operationId": "check_ready",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthOut"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Aggregation": {
+        "type": "string",
+        "enum": [
+          "none",
+          "hourly",
+          "daily",
+          "monthly"
+        ],
+        "title": "Aggregation",
+        "description": "How observations are grouped into buckets of Europe/Madrid local time."
+      },
+      "DataPointOut": {
+        "properties": {
+          "datetime": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Datetime"
+          },
+          "temperature": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temperature"
+          },
+          "pressure": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pressure"
+          },
+          "wind_speed": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wind Speed"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "datetime"
+        ],
+        "title": "DataPointOut",
+        "description": "One row of a series. Only the requested fields are present; a missing reading is null."
+      },
+      "Field": {
+        "type": "string",
+        "enum": [
+          "temperature",
+          "pressure",
+          "wind_speed"
+        ],
+        "title": "Field",
+        "description": "A measured quantity a caller can ask for. Values are the API words."
+      },
+      "HealthOut": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "title": "Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "title": "HealthOut"
+      },
+      "InvalidQueryOut": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "/problems/invalid-query",
+            "title": "Type"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "status": {
+            "type": "integer",
+            "title": "Status"
+          },
+          "detail": {
+            "type": "string",
+            "title": "Detail"
+          },
+          "errors": {
+            "items": {
+              "$ref": "#/components/schemas/QueryProblemOut"
+            },
+            "type": "array",
+            "title": "Errors"
+          }
+        },
+        "type": "object",
+        "required": [
+          "type",
+          "title",
+          "status",
+          "detail",
+          "errors"
+        ],
+        "title": "InvalidQueryOut",
+        "description": "The query is invalid; `errors` names each wrong parameter."
+      },
+      "LoadingOut": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "/problems/loading",
+            "title": "Type"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "status": {
+            "type": "integer",
+            "title": "Status"
+          },
+          "detail": {
+            "type": "string",
+            "title": "Detail"
+          },
+          "months_loaded": {
+            "type": "integer",
+            "title": "Months Loaded"
+          },
+          "months_total": {
+            "type": "integer",
+            "title": "Months Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "type",
+          "title",
+          "status",
+          "detail",
+          "months_loaded",
+          "months_total"
+        ],
+        "title": "LoadingOut",
+        "description": "Months are still loading from AEMET; retrying the same request continues."
+      },
+      "ProblemOut": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "/problems/source-unavailable",
+              "/problems/source-invalid-answer",
+              "/problems/store-unavailable",
+              "/problems/internal-error",
+              "about:blank"
+            ],
+            "title": "Type"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "status": {
+            "type": "integer",
+            "title": "Status"
+          },
+          "detail": {
+            "type": "string",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "type",
+          "title",
+          "status",
+          "detail"
+        ],
+        "title": "ProblemOut",
+        "description": "An error answer with nothing to add to the problem details."
+      },
+      "QueryProblemOut": {
+        "properties": {
+          "param": {
+            "type": "string",
+            "title": "Param"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          }
+        },
+        "type": "object",
+        "required": [
+          "param",
+          "message"
+        ],
+        "title": "QueryProblemOut"
+      },
+      "StationOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "StationOut"
+      },
+      "StationResultOut": {
+        "properties": {
+          "station_id": {
+            "type": "string",
+            "title": "Station Id"
+          },
+          "station": {
+            "type": "string",
+            "title": "Station"
+          },
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/DataPointOut"
+            },
+            "type": "array",
+            "title": "Data"
+          }
+        },
+        "type": "object",
+        "required": [
+          "station_id",
+          "station",
+          "data"
+        ],
+        "title": "StationResultOut"
+      },
+      "WeatherOut": {
+        "properties": {
+          "aggregation": {
+            "$ref": "#/components/schemas/Aggregation"
+          },
+          "timezone": {
+            "type": "string",
+            "title": "Timezone"
+          },
+          "start": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Start"
+          },
+          "end": {
+            "type": "string",
+            "format": "date-time",
+            "title": "End"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/Field"
+            },
+            "type": "array",
+            "title": "Fields"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/StationResultOut"
+            },
+            "type": "array",
+            "title": "Results"
+          }
+        },
+        "type": "object",
+        "required": [
+          "aggregation",
+          "timezone",
+          "start",
+          "end",
+          "fields",
+          "results"
+        ],
+        "title": "WeatherOut",
+        "description": "The answer to GET /api/v1/weather. Times are Europe/Madrid, with their offset."
+      }
+    }
+  }
+}
