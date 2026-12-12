@@ -44,8 +44,13 @@ def month_of_readings(station_id: str, month: TimeRange, count: int = 3) -> list
     return [reading(station_id, month.start + i * TEN_MINUTES) for i in range(count)]
 
 
-def chunk_for(station_id: str, month: TimeRange, observations: list[Observation]) -> Chunk:
-    return Chunk(station_id, month.start, len(observations), FETCHED_AT, "JCI Estacion")
+def chunk_for(
+    station_id: str,
+    month: TimeRange,
+    observations: list[Observation],
+    name: str | None = "JCI Estacion",
+) -> Chunk:
+    return Chunk(station_id, month.start, len(observations), FETCHED_AT, name)
 
 
 async def save(store: ObservationStore, station_id: str, month: TimeRange, count: int = 3) -> None:
@@ -151,3 +156,31 @@ async def test_readings_that_do_not_match_the_month_are_refused(store: Observati
         await store.save_month(chunk_for("89064", JANUARY, february_reading), february_reading)
 
     assert await store.chunks("89064", JANUARY) == {}
+
+
+async def test_the_source_name_is_the_one_in_the_latest_month(store: ObservationStore) -> None:
+    january = month_of_readings("89064", JANUARY)
+    february = month_of_readings("89064", FEBRUARY)
+    await store.save_month(chunk_for("89064", FEBRUARY, february, "JCI new name"), february)
+    await store.save_month(chunk_for("89064", JANUARY, january, "JCI old name"), january)
+
+    assert await store.source_name("89064") == "JCI new name"
+
+
+async def test_a_later_month_without_a_name_keeps_the_earlier_name(
+    store: ObservationStore,
+) -> None:
+    january = month_of_readings("89064", JANUARY)
+    await store.save_month(chunk_for("89064", JANUARY, january, "JCI Estacion"), january)
+    await store.save_month(chunk_for("89064", FEBRUARY, [], None), [])
+
+    assert await store.source_name("89064") == "JCI Estacion"
+
+
+async def test_a_station_the_source_never_named_has_no_source_name(
+    store: ObservationStore,
+) -> None:
+    await store.save_month(chunk_for("89064", JANUARY, [], None), [])
+
+    assert await store.source_name("89064") is None
+    assert await store.source_name("89070") is None

@@ -24,8 +24,13 @@ class StationEntry(BaseModel):
     data_from: date
 
 
-# The two meteorological stations the brief asks for, with the first day of data
-# found by probing AEMET.
+# The two meteorological stations the brief asks for. AEMET has no endpoint that
+# lists them; its OpenAPI specification names them "Estación Meteorológica Juan
+# Carlos I" and "Estación Meteorológica Gabriel de Castilla", shortened here since
+# every station this service serves is meteorological. The first day of data was
+# found by probing AEMET. The specification also lists the radiometric stations
+# 89064R and 89064RA: probed, they report only radiation, none of the fields
+# this service serves.
 DEFAULT_STATIONS: Final = (
     StationEntry(id="89064", name="Juan Carlos I", data_from=date(1988, 1, 1)),
     StationEntry(id="89070", name="Gabriel de Castilla", data_from=date(2005, 1, 1)),

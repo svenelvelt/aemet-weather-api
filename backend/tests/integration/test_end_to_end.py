@@ -79,7 +79,7 @@ async def test_a_cold_request_loads_from_aemet_and_a_repeat_is_served_from_postg
     # hour of readings says "day 1" and 23 hours say "day 2".
     assert points[1].values[Field.TEMPERATURE] == round((6 * 1 + 138 * 2) / 144, 2)
     assert points[1].values[Field.WIND_SPEED] is None
-    assert first.series[0].station_name == "Juan Carlos I"
+    assert first.series[0].station_name == "JCI Estacion meteorologica"
     assert not first.stale
     assert second == first
     # Four UTC months: Madrid's 1 March begins on 28 February at 23:00 UTC.

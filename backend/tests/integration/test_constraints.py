@@ -6,10 +6,11 @@ from typing import Any
 import pytest
 from sqlalchemy import Table, insert
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 from aemet_weather.storage.tables import chunks, upstream_calls
 from tests.builders import utc
+from tests.conftest import empty_database
 
 pytestmark = [pytest.mark.integration, pytest.mark.anyio]
 
@@ -28,9 +29,9 @@ CALL: dict[str, Any] = {
 
 @pytest.fixture
 async def engine(database_url: str) -> AsyncIterator[AsyncEngine]:
-    engine = create_async_engine(database_url)
-    yield engine
-    await engine.dispose()
+    """Empty tables, so rows other tests left behind can't clash with the ones tried here."""
+    async with empty_database(database_url) as engine:
+        yield engine
 
 
 async def accepts(engine: AsyncEngine, table: Table, row: dict[str, Any]) -> bool:

@@ -316,12 +316,22 @@ class WeatherService:
     async def _series(self, station: Station, query: WeatherQuery) -> StationSeries:
         """Read one station's stored readings for the period and aggregate them.
 
-        The name is the catalogue's, the same for every request; the source's own
-        name for the station is kept with each stored month.
+        The name is the one the source gives the station, as the API's output
+        maps it, from the latest stored month that has one, so it is the same
+        whatever period is asked for. The catalogue's name stands in only while
+        the source has never named the station.
         """
         observations = await self._store.observations(station.id, query.period)
-        points = aggregate(observations, query.period, query.aggregation, query.fields)
-        return StationSeries(station.id, station.name, points)
+        source_name = await self._store.source_name(station.id)
+        name = source_name or station.name
+
+        # Averaging years of readings takes a while; run it off the event loop,
+        # so other requests and health checks are answered meanwhile.
+        aggregate_series = partial(
+            aggregate, observations, query.period, query.aggregation, query.fields
+        )
+        points = await asyncio.to_thread(aggregate_series)
+        return StationSeries(station.id, name, points)
 
 
 def _loaded(load: MonthLoad, outcomes: Mapping[MonthLoad, Exception | None]) -> bool:

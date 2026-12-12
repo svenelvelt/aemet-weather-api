@@ -44,3 +44,16 @@ export function rawValues(count: number): WeatherOut {
     results: [{ station_id: "89064", station: "Juan Carlos I", data }],
   };
 }
+
+/** The answer with each station named as AEMET names it, as the API sends it. */
+export function namedByAemet(weather: WeatherOut): WeatherOut {
+  const aemetNames = new Map([
+    ["89064", "JCI Estacion meteorologica"],
+    ["89070", "GdC Estacion meteorologica"],
+  ]);
+  const results = weather.results.map((result) => ({
+    ...result,
+    station: aemetNames.get(result.station_id) ?? result.station,
+  }));
+  return { ...weather, results };
+}

@@ -71,7 +71,7 @@ async def test_raw_readings_show_only_the_requested_fields_and_missing_values_as
 
     result = response.json()["results"][0]
     assert result["station_id"] == "89064"
-    assert result["station"] == "Juan Carlos I"
+    assert result["station"] == "JCI Est"  # the name AEMET gave, as the brief maps it
     assert result["data"][0] == {
         "datetime": "2026-10-25T11:00:00+01:00",
         "wind_speed": None,

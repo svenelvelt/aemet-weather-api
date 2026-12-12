@@ -5,7 +5,7 @@ import { expect, test } from "vitest";
 
 import { App } from "./App";
 import { server } from "./test/server";
-import { endOfSummerTime } from "./test/weather";
+import { endOfSummerTime, namedByAemet } from "./test/weather";
 
 const STATIONS = [
   { id: "89064", name: "Juan Carlos I" },
@@ -57,4 +57,20 @@ test("shows no charts or table for an answer without observations", async () => 
 
   expect(await screen.findByText("No data is available for this period.")).toBeInTheDocument();
   expect(screen.queryByRole("table")).not.toBeInTheDocument();
+});
+
+test("names the stations as the station list does, not with AEMET's labels", async () => {
+  const answer = namedByAemet(endOfSummerTime());
+  server.use(
+    http.get("/api/v1/stations", () => HttpResponse.json(STATIONS)),
+    http.get("/api/v1/weather", () => HttpResponse.json(answer)),
+  );
+  render(<App />);
+
+  await userEvent.click(await screen.findByRole("button", { name: "Show weather" }));
+
+  const table = await screen.findByRole("table");
+  expect(within(table).getAllByText("Juan Carlos I")).not.toHaveLength(0);
+  expect(within(table).getAllByText("Gabriel de Castilla")).not.toHaveLength(0);
+  expect(screen.queryByText(/Estacion meteorologica/)).not.toBeInTheDocument();
 });

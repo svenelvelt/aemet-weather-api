@@ -1,12 +1,15 @@
 """The weather use case, with fakes for the source, the store and the rate limiter."""
 
 import asyncio
+import time
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
 import pytest
 
+from aemet_weather import service as service_module
+from aemet_weather.domain.aggregation import DataPoint
 from aemet_weather.domain.chunks import Chunk, FreshnessPolicy
 from aemet_weather.domain.models import Aggregation, Field, Observation, Station
 from aemet_weather.domain.ranges import TimeRange
@@ -31,6 +34,7 @@ from aemet_weather.service import (
     WeatherService,
 )
 from tests.builders import ALL_FIELDS, TEN_MINUTES, utc
+from tests.event_loop import EventLoopTicker
 from tests.fakes import FakeRateLimiter, FakeSource, InMemoryStore
 
 pytestmark = pytest.mark.anyio
@@ -57,6 +61,12 @@ class SourceGarbageError(InvalidSourceResponseError):
 
 async def no_sleep(_: float) -> None:
     return None
+
+
+def slow_aggregate(*_: object) -> list[DataPoint]:
+    """Aggregation that holds its thread for 0.3 s, like a ten-year series does."""
+    time.sleep(0.3)
+    return []
 
 
 def readings(station: Station, month: TimeRange, count: int = 3) -> list[Observation]:
@@ -166,16 +176,45 @@ async def test_a_month_without_data_is_stored_as_empty_and_served_as_no_data() -
     assert [outcome for _, outcome, _ in setup.limiter.recorded] == ["empty"]
 
 
-async def test_stations_keep_their_order_and_their_catalogue_name() -> None:
+async def test_stations_keep_their_order_and_the_name_the_source_gives_them() -> None:
     setup = Setup()
     setup.source.returns(JCI.id, MARCH.start, readings(JCI, MARCH), station_name="JCI Estacion")
 
     report = await setup.service().weather(query(MARCH, GDC, JCI))
 
     assert [(s.station_id, s.station_name) for s in report.series] == [
-        ("89070", "Gabriel de Castilla"),
-        ("89064", "Juan Carlos I"),
+        ("89070", "Gabriel de Castilla"),  # never named by the source: the catalogue's name
+        ("89064", "JCI Estacion"),
     ]
+
+
+async def test_a_station_keeps_its_source_name_for_a_period_without_data() -> None:
+    setup = Setup()
+    setup.source.returns(JCI.id, MARCH.start, readings(JCI, MARCH), station_name="JCI Estacion")
+    service = setup.service()
+    await service.weather(query(MARCH))
+
+    report = await service.weather(query(APRIL))
+
+    assert report.series[0].points == []
+    assert report.series[0].station_name == "JCI Estacion"
+
+
+async def test_a_slow_aggregation_leaves_the_event_loop_free(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(service_module, "aggregate", slow_aggregate)
+    setup = Setup()
+    setup.source.returns(JCI.id, MARCH.start, readings(JCI, MARCH))
+    ticker = EventLoopTicker()
+
+    async with asyncio.timeout(5), asyncio.TaskGroup() as group:
+        ticking = group.create_task(ticker.run())
+        await setup.service().weather(query(MARCH))
+        ticking.cancel()
+
+    # 0.3 s of blocking work: a free loop ticks about 30 times, a blocked one not at all.
+    assert ticker.ticks >= 10
 
 
 # --- Budget and resuming ----------------------------------------------------------------------
@@ -416,6 +455,9 @@ class FirstLookMisses:
 
     async def observations(self, station_id: str, period: TimeRange) -> list[Observation]:
         return await self._inner.observations(station_id, period)
+
+    async def source_name(self, station_id: str) -> str | None:
+        return await self._inner.source_name(station_id)
 
 
 async def test_the_default_clock_is_utc() -> None:

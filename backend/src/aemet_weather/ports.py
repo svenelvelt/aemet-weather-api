@@ -82,6 +82,14 @@ class ObservationStore(Protocol):
         """The station's stored observations within `period`, oldest first."""
         ...
 
+    async def source_name(self, station_id: str) -> str | None:
+        """The station's name as the source gave it in the latest stored month that has one.
+
+        None if no stored month has a name (the source only names a station
+        when it sends readings).
+        """
+        ...
+
 
 class StoreUnavailableError(Exception):
     """The store can't be reached: refused, lost or too slow to connect.

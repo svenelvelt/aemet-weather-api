@@ -1,5 +1,6 @@
 """The observation store on Postgres."""
 
+import asyncio
 from collections.abc import Sequence
 from datetime import datetime
 from typing import Any
@@ -59,10 +60,25 @@ class PostgresStore:
             .order_by(columns.observed_at)
         )
         async with connect(self._engine) as connection:
-            rows = await connection.execute(query)
-            stored = [_observation_from(row) for row in rows]
+            result = await connection.execute(query)
+            rows = result.all()
 
-        return stored
+        # Ten years of readings are about half a million rows: turning them into
+        # observations takes about a second, so it runs off the event loop.
+        return await asyncio.to_thread(_observations_from, rows)
+
+    async def source_name(self, station_id: str) -> str | None:
+        columns = tables.chunks.c
+        query = (
+            select(columns.station_name)
+            .where(columns.station_id == station_id, columns.station_name.is_not(None))
+            .order_by(columns.month_start.desc())
+            .limit(1)
+        )
+        async with connect(self._engine) as connection:
+            name: str | None = await connection.scalar(query)
+
+        return name
 
 
 def _delete_month(station_id: str, month: TimeRange) -> Delete:
@@ -113,6 +129,10 @@ def _chunk_from(row: Row[Any]) -> Chunk:
         fetched_at=row.fetched_at,
         station_name=row.station_name,
     )
+
+
+def _observations_from(rows: Sequence[Row[Any]]) -> list[Observation]:
+    return [_observation_from(row) for row in rows]
 
 
 def _observation_from(row: Row[Any]) -> Observation:

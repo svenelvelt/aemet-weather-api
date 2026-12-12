@@ -40,6 +40,17 @@ class InMemoryStore:
         )
         return sorted(selected, key=lambda o: o.observed_at)
 
+    async def source_name(self, station_id: str) -> str | None:
+        named = [
+            chunk
+            for (station, _), chunk in self._chunks.items()
+            if station == station_id and chunk.station_name is not None
+        ]
+        if not named:
+            return None
+        latest = max(named, key=lambda chunk: chunk.month_start)
+        return latest.station_name
+
 
 @dataclass
 class FakeSource:
@@ -121,4 +132,7 @@ class FailingStore:
         raise self.error
 
     async def observations(self, station_id: str, period: TimeRange) -> list[Observation]:
+        raise self.error
+
+    async def source_name(self, station_id: str) -> str | None:
         raise self.error
