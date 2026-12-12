@@ -17,6 +17,11 @@ updates:
     groups:
       frontend:
         update-types: [minor, patch]
+    ignore:
+      # typescript-eslint, which lints with type information, supports TypeScript
+      # below 6.1 only. Remove this once it supports newer versions.
+      - dependency-name: typescript
+        versions: [">=6.1.0"]
 
   - package-ecosystem: github-actions
     directory: /
