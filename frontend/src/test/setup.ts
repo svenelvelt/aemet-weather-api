@@ -15,3 +15,17 @@ afterEach(() => {
 afterAll(() => {
   server.close();
 });
+
+// jsdom has no ResizeObserver; Recharts' ResponsiveContainer needs one to exist.
+class NoResizeObserver {
+  observe(): void {
+    // Sizes never change in jsdom: nothing to report.
+  }
+  unobserve(): void {
+    // Nothing was observed.
+  }
+  disconnect(): void {
+    // Nothing to stop.
+  }
+}
+globalThis.ResizeObserver = NoResizeObserver;

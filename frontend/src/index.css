@@ -1,6 +1,10 @@
 :root {
   --color-text: #1f2933;
   --color-background: #ffffff;
+  --color-muted: #616e7c;
+  --color-border: #d9dee3;
+  --color-error: #b42318;
+  --color-warning: #8a5a00;
   --space: 0.5rem;
 
   font-family: system-ui, sans-serif;

@@ -1,0 +1,26 @@
+.form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--space) * 2);
+  align-items: flex-end;
+}
+
+.form fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space);
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+}
+
+.form label {
+  display: flex;
+  gap: var(--space);
+  align-items: center;
+}
+
+.hint {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: 0.875rem;
+}

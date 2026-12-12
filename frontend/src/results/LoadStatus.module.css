@@ -1,0 +1,13 @@
+.waiting {
+  display: flex;
+  gap: calc(var(--space) * 2);
+  align-items: center;
+}
+
+.error {
+  color: var(--color-error);
+}
+
+.notice {
+  color: var(--color-warning);
+}
