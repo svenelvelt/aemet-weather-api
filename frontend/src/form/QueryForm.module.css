@@ -2,18 +2,34 @@
   display: flex;
   flex-wrap: wrap;
   gap: calc(var(--space) * 2);
-  align-items: flex-end;
 }
 
+/* Side by side and the same height, wrapping on narrow screens. */
 .form fieldset {
   display: flex;
+  flex: 1 1 14rem;
   flex-direction: column;
   gap: var(--space);
+  margin: 0;
+  padding: calc(var(--space) * 1.5) calc(var(--space) * 2) calc(var(--space) * 2);
   border: 1px solid var(--color-border);
-  border-radius: 4px;
+  border-radius: var(--radius);
 }
 
-.form label {
+.form legend {
+  padding: 0 var(--space);
+  font-weight: 600;
+}
+
+/* A text field: its label above it. */
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space) / 2);
+}
+
+/* A checkbox with its text right beside it. */
+.check {
   display: flex;
   gap: var(--space);
   align-items: center;
@@ -23,4 +39,29 @@
   margin: 0;
   color: var(--color-muted);
   font-size: 0.875rem;
+}
+
+/* The button and, beside it, why it can't be used yet: space the row has anyway,
+   so a message never moves the rest of the form. */
+.actions {
+  display: flex;
+  flex-basis: 100%;
+  gap: calc(var(--space) * 2);
+  align-items: center;
+}
+
+.message {
+  margin: 0;
+  color: var(--color-error);
+  font-size: 0.875rem;
+}
+
+/* The group with the problem turns red, whichever group it is. Only colours
+   change: the border leaves its gap for the title, and nothing moves. */
+.form fieldset.invalid {
+  border-color: var(--color-error);
+}
+
+.form fieldset.invalid legend {
+  color: var(--color-error);
 }

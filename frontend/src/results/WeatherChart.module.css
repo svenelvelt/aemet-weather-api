@@ -1,0 +1,17 @@
+.figure {
+  margin: 0 0 calc(var(--space) * 4);
+}
+
+.figure:last-child {
+  margin-bottom: 0;
+}
+
+.figure h3 {
+  margin: 0 0 var(--space);
+  font-size: 1rem;
+}
+
+.caption {
+  color: var(--color-muted);
+  font-size: 0.875rem;
+}

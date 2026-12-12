@@ -33,13 +33,13 @@ function WaitingStatus({ waiting, onCancel }: { waiting: Waiting; onCancel: () =
       {waiting.reason === "loading" ? (
         <>
           <p role="status">
-            Loading months from AEMET: {waiting.monthsLoaded} of {waiting.monthsTotal}. Asking again
-            in {waiting.seconds} s.
+            Loading data from AEMET: {waiting.monthsLoaded} of {waiting.monthsTotal} months. Next
+            attempt in {waiting.seconds} s.
           </p>
           <progress value={waiting.monthsLoaded} max={waiting.monthsTotal} />
         </>
       ) : (
-        <p role="status">AEMET isn&apos;t answering. Trying again in {waiting.seconds} s.</p>
+        <p role="status">AEMET is not responding. Next attempt in {waiting.seconds} s.</p>
       )}
       <button type="button" onClick={onCancel}>
         Cancel
@@ -54,8 +54,8 @@ function AnswerNotes({ stale, empty }: { stale: boolean; empty: boolean }) {
   }
   return (
     <p role="status" className={styles.notice}>
-      {stale && "Some months could not be refreshed from AEMET; showing the stored data. "}
-      {empty && "No observations in this range."}
+      {stale && "Some months could not be updated from AEMET; the stored data is shown. "}
+      {empty && "No data is available for this period."}
     </p>
   );
 }

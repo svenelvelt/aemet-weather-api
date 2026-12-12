@@ -33,8 +33,8 @@ test("asking for the weather shows a chart and a table of the answer", async () 
 
   const table = await screen.findByRole("table");
   expect(within(table).getAllByText("2025-10-26T02:00:00+01:00")).toHaveLength(2);
-  expect(screen.getByRole("heading", { name: "Temperature (°C)" })).toBeInTheDocument();
-  expect(screen.getByRole("status")).toHaveTextContent("could not be refreshed");
+  expect(await screen.findByRole("heading", { name: "Temperature (°C)" })).toBeInTheDocument();
+  expect(screen.getByText(/the stored data is shown/)).toBeInTheDocument();
 });
 
 test("says when the stations can't be loaded", async () => {
@@ -42,5 +42,19 @@ test("says when the stations can't be loaded", async () => {
 
   render(<App />);
 
-  expect(await screen.findByRole("alert")).toHaveTextContent("could not be reached");
+  expect(await screen.findByRole("alert")).toHaveTextContent("The service could not be reached");
+});
+
+test("shows no charts or table for an answer without observations", async () => {
+  const empty = { ...endOfSummerTime(), results: [] };
+  server.use(
+    http.get("/api/v1/stations", () => HttpResponse.json(STATIONS)),
+    http.get("/api/v1/weather", () => HttpResponse.json(empty)),
+  );
+  render(<App />);
+
+  await userEvent.click(await screen.findByRole("button", { name: "Show weather" }));
+
+  expect(await screen.findByText("No data is available for this period.")).toBeInTheDocument();
+  expect(screen.queryByRole("table")).not.toBeInTheDocument();
 });

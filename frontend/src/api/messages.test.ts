@@ -1,83 +1,111 @@
-import { expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
 
-import { ApiProblemError } from "./client";
+import { ApiProblemError, type Problem } from "./client";
 import { errorMessage } from "./messages";
 
-test("an invalid query names each wrong parameter", () => {
-  const error = new ApiProblemError(
-    {
+function apiError(problem: Problem, requestId: string | null = null): ApiProblemError {
+  return new ApiProblemError(problem, null, requestId);
+}
+
+const BASE = { title: "Title from the API", detail: "Detail from the API." };
+
+describe("errors from the API", () => {
+  test("an invalid request names each field to correct", () => {
+    const error = apiError({
+      ...BASE,
       type: "/problems/invalid-query",
-      title: "Invalid request",
       status: 422,
-      detail: "Check these query parameters: start, end.",
       errors: [
-        { param: "start", message: "must be before end" },
-        { param: "end", message: "is too far from start" },
+        { param: "end", message: "must be after start" },
+        { param: "station", message: "unknown ['1']; known: 89064, 89070" },
       ],
-    },
-    null,
-    null,
-  );
+    });
 
-  expect(errorMessage(error)).toBe(
-    "Invalid request: start must be before end; end is too far from start.",
-  );
-});
+    expect(errorMessage(error)).toBe(
+      "The request is not valid. Please correct the following: " +
+        "End: must be after start. Stations: unknown ['1']; known: 89064, 89070.",
+    );
+  });
 
-test("an internal error gives the request id to quote", () => {
-  const error = new ApiProblemError(
-    {
-      type: "/problems/internal-error",
-      title: "Internal server error",
-      status: 500,
-      detail: "Something went wrong on our side.",
-    },
-    null,
-    "req-42",
-  );
+  test("an unknown parameter keeps its own name", () => {
+    const error = apiError({
+      ...BASE,
+      type: "/problems/invalid-query",
+      status: 422,
+      errors: [{ param: "colour", message: "not allowed" }],
+    });
 
-  expect(errorMessage(error)).toBe(
-    "Internal server error. Something went wrong on our side. Request id: req-42.",
-  );
-});
+    expect(errorMessage(error)).toContain("colour: not allowed.");
+  });
 
-test("an internal error without a request id says so", () => {
-  const error = new ApiProblemError(
-    {
-      type: "/problems/internal-error",
-      title: "Internal server error",
-      status: 500,
-      detail: "Something went wrong on our side.",
-    },
-    null,
-    null,
-  );
-
-  expect(errorMessage(error)).toContain("Request id: unknown.");
-});
-
-test("other problems show their title and detail", () => {
-  const error = new ApiProblemError(
-    {
-      type: "/problems/source-unavailable",
-      title: "AEMET is unavailable",
+  test("data still loading after every attempt says how far it got", () => {
+    const error = apiError({
+      ...BASE,
+      type: "/problems/loading",
       status: 503,
-      detail: "AEMET did not answer; retry after 30 s.",
-    },
-    30,
-    null,
-  );
+      months_loaded: 5,
+      months_total: 24,
+    });
 
-  expect(errorMessage(error)).toBe("AEMET is unavailable. AEMET did not answer; retry after 30 s.");
+    expect(errorMessage(error)).toBe(
+      "The data is still being loaded from AEMET (5 of 24 months). " +
+        "Please try again in a few minutes; loading continues where it stopped.",
+    );
+  });
+
+  test.each([
+    [
+      "/problems/source-unavailable",
+      503,
+      "AEMET is currently unavailable, and the requested period has not been stored yet. Please try again later.",
+    ],
+    [
+      "/problems/source-invalid-answer",
+      502,
+      "AEMET returned data that could not be processed. Please try again later.",
+    ],
+    [
+      "/problems/store-unavailable",
+      503,
+      "The service is temporarily unavailable. Please try again in a moment.",
+    ],
+    [
+      "about:blank",
+      502,
+      "The service returned an unexpected response (HTTP 502). Please try again later.",
+    ],
+  ] as const)("%s is explained plainly", (type, status, message) => {
+    expect(errorMessage(apiError({ ...BASE, type, status }))).toBe(message);
+  });
+
+  test("an internal error gives a reference to quote", () => {
+    const error = apiError({ ...BASE, type: "/problems/internal-error", status: 500 }, "req-42");
+
+    expect(errorMessage(error)).toBe(
+      "An unexpected error occurred. If it persists, please report it with reference req-42.",
+    );
+  });
+
+  test("an internal error without a request id asks only to report it", () => {
+    const error = apiError({ ...BASE, type: "/problems/internal-error", status: 500 });
+
+    expect(errorMessage(error)).toBe(
+      "An unexpected error occurred. If it persists, please report it.",
+    );
+  });
 });
 
-test("a network failure says the service could not be reached", () => {
-  expect(errorMessage(new TypeError("Failed to fetch"))).toBe(
-    "The service could not be reached. Check your connection and try again.",
-  );
-});
+describe("other errors", () => {
+  test("a network failure says the service could not be reached", () => {
+    expect(errorMessage(new TypeError("Failed to fetch"))).toBe(
+      "The service could not be reached. Please check your connection and try again.",
+    );
+  });
 
-test("anything else is reported plainly", () => {
-  expect(errorMessage(new Error("boom"))).toBe("Something went wrong: boom");
-  expect(errorMessage("odd")).toBe("Something went wrong: odd");
+  test("anything else is reported without internal details", () => {
+    const message = "An unexpected error occurred. Please reload the page and try again.";
+
+    expect(errorMessage(new Error("boom"))).toBe(message);
+    expect(errorMessage("odd")).toBe(message);
+  });
 });

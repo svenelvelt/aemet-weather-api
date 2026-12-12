@@ -1,9 +1,18 @@
+import { lazy, Suspense } from "react";
+
+import styles from "./App.module.css";
 import { QueryForm } from "./form/QueryForm";
 import { useStations } from "./hooks/useStations";
 import { useWeather } from "./hooks/useWeather";
+import { AnswerSummary } from "./results/AnswerSummary";
 import { LoadStatus } from "./results/LoadStatus";
-import { WeatherChart } from "./results/WeatherChart";
 import { WeatherTable } from "./results/WeatherTable";
+
+// Loaded on first use: the chart library is most of the page's code.
+const WeatherChart = lazy(async () => {
+  const chartModule = await import("./results/WeatherChart");
+  return { default: chartModule.WeatherChart };
+});
 
 export function App() {
   const stations = useStations();
@@ -11,25 +20,37 @@ export function App() {
 
   const busy = state.status === "loading" || state.status === "waiting";
   const weather = state.status === "done" ? state.answer.weather : null;
+  const hasData = weather?.results.some((result) => result.data.length > 0) ?? false;
 
   return (
-    <main>
-      <h1>AEMET Antarctic weather</h1>
-      <p>Observations from the Spanish Antarctic stations, in Europe/Madrid time.</p>
+    <main className={styles.page}>
+      <header className={styles.header}>
+        <h1>AEMET Antarctic weather</h1>
+        <p>Weather at the Spanish Antarctic stations. All times are Madrid time.</p>
+      </header>
 
-      {stations.status === "loading" && <p role="status">Loading stations…</p>}
-      {stations.status === "failed" && <p role="alert">{stations.message}</p>}
-      {stations.status === "ready" && (
-        <QueryForm stations={stations.stations} busy={busy} onSubmit={load} />
-      )}
+      <section className={styles.card}>
+        {stations.status === "loading" && <p role="status">Loading stations…</p>}
+        {stations.status === "failed" && <p role="alert">{stations.message}</p>}
+        {stations.status === "ready" && (
+          <QueryForm stations={stations.stations} busy={busy} onSubmit={load} />
+        )}
+        <LoadStatus state={state} onCancel={cancel} />
+      </section>
 
-      <LoadStatus state={state} onCancel={cancel} />
-      {weather !== null && (
+      {weather !== null && hasData && (
         <>
-          <h2>Charts</h2>
-          <WeatherChart weather={weather} />
-          <h2>Table</h2>
-          <WeatherTable weather={weather} />
+          <section className={styles.card}>
+            <h2>Charts</h2>
+            <AnswerSummary weather={weather} />
+            <Suspense fallback={<p role="status">Loading charts…</p>}>
+              <WeatherChart weather={weather} />
+            </Suspense>
+          </section>
+          <section className={styles.card}>
+            <h2>Table</h2>
+            <WeatherTable weather={weather} />
+          </section>
         </>
       )}
     </main>

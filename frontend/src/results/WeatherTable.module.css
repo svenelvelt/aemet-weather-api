@@ -1,21 +1,51 @@
+/* Scrolls inside the card, so the header row can stay in view. */
+.scroller {
+  max-height: 32rem;
+  overflow: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+}
+
 .table {
   width: 100%;
   border-collapse: collapse;
   font-variant-numeric: tabular-nums;
 }
 
+.table th {
+  position: sticky;
+  top: 0;
+  background: var(--color-surface);
+  box-shadow: inset 0 -1px 0 var(--color-border);
+}
+
 .table th,
 .table td {
   padding: calc(var(--space) / 2) var(--space);
-  border-bottom: 1px solid var(--color-border);
   text-align: right;
+  white-space: nowrap;
 }
 
-.table th:first-child,
-.table td:first-child,
-.table th:nth-child(2),
-.table td:nth-child(2) {
+.table tbody tr:nth-child(even) {
+  background: var(--color-background);
+}
+
+.table th:nth-child(-n + 2),
+.table td:nth-child(-n + 2) {
   text-align: left;
+}
+
+/* Header buttons look like header text. */
+.sortButton {
+  padding: 0;
+  border: none;
+  color: inherit;
+  background: none;
+  font-weight: 600;
+}
+
+.sortButton:hover {
+  text-decoration: underline;
 }
 
 .pages {

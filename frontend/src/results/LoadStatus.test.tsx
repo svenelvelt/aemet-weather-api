@@ -23,7 +23,7 @@ test("shows how many months have loaded from AEMET, and can be cancelled", async
   render(<LoadStatus state={{ status: "waiting", waiting }} onCancel={onCancel} />);
 
   expect(screen.getByRole("status")).toHaveTextContent(
-    "Loading months from AEMET: 3 of 12. Asking again in 7 s.",
+    "Loading data from AEMET: 3 of 12 months. Next attempt in 7 s.",
   );
   expect(screen.getByRole("progressbar")).toHaveAttribute("value", "3");
   await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
@@ -35,7 +35,7 @@ test("says when AEMET isn't answering", () => {
   render(<LoadStatus state={{ status: "waiting", waiting }} onCancel={vi.fn()} />);
 
   expect(screen.getByRole("status")).toHaveTextContent(
-    "AEMET isn't answering. Trying again in 5 s.",
+    "AEMET is not responding. Next attempt in 5 s.",
   );
 });
 
@@ -50,7 +50,7 @@ test("warns when some data could not be refreshed", () => {
   render(<LoadStatus state={{ status: "done", answer }} onCancel={vi.fn()} />);
 
   expect(screen.getByRole("status")).toHaveTextContent(
-    "Some months could not be refreshed from AEMET; showing the stored data.",
+    "Some months could not be updated from AEMET; the stored data is shown.",
   );
 });
 
@@ -60,7 +60,7 @@ test("says when there are no observations", () => {
     <LoadStatus state={{ status: "done", answer: { weather, stale: false } }} onCancel={vi.fn()} />,
   );
 
-  expect(screen.getByRole("status")).toHaveTextContent("No observations in this range.");
+  expect(screen.getByRole("status")).toHaveTextContent("No data is available for this period.");
 });
 
 test("says nothing more about a fresh answer with data", () => {

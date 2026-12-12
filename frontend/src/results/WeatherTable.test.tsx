@@ -15,6 +15,14 @@ function bodyRows() {
   return within(body).getAllByRole("row");
 }
 
+function bodyRow(index: number) {
+  const row = bodyRows()[index];
+  if (row === undefined) {
+    throw new Error(`the table has no row ${String(index)}`);
+  }
+  return row;
+}
+
 test("shows the times exactly as the API sent them, both 02:00 hours included", () => {
   render(<WeatherTable weather={endOfSummerTime()} />);
 
@@ -25,13 +33,14 @@ test("shows the times exactly as the API sent them, both 02:00 hours included", 
 test("has a column per requested field, and shows a missing value as a dash", () => {
   render(<WeatherTable weather={endOfSummerTime()} />);
 
-  const headers = screen.getAllByRole("columnheader").map((cell) => cell.textContent);
-  expect(headers).toEqual(["Station", "Time (Madrid)", "Temperature (°C)", "Wind speed (m/s)"]);
-  const thirdRow = bodyRows()[2];
-  if (thirdRow === undefined) {
-    throw new Error("the table has fewer than three rows");
-  }
-  expect(within(thirdRow).getByText("–")).toBeInTheDocument();
+  // Accessible names leave out the sort arrow, which is only decoration.
+  const names = ["Station", "Time (Madrid)", "Temperature (°C)", "Wind speed (m/s)"];
+  const headers = screen.getAllByRole("columnheader");
+  expect(headers).toHaveLength(names.length);
+  names.forEach((name, index) => {
+    expect(headers[index]).toHaveAccessibleName(name);
+  });
+  expect(within(bodyRow(3)).getByText("–")).toBeInTheDocument();
 });
 
 test("shows 100 rows a page", async () => {
@@ -61,4 +70,59 @@ test("goes back to the first page for a new answer", async () => {
   rerender(<WeatherTable weather={rawValues(150)} />);
 
   expect(screen.getByText("Rows 1–100 of 150")).toBeInTheDocument();
+});
+
+test("a column header sorts every row by that column, and sorts back the other way", async () => {
+  const user = userEvent.setup();
+  render(<WeatherTable weather={rawValues(250)} />);
+  const header = screen.getByRole("columnheader", { name: /Temperature/ });
+
+  await user.click(screen.getByRole("button", { name: /Temperature/ }));
+
+  expect(header).toHaveAttribute("aria-sort", "ascending");
+  expect(within(bodyRow(0)).getByText("0.0")).toBeInTheDocument();
+
+  await user.click(screen.getByRole("button", { name: /Temperature/ }));
+
+  expect(header).toHaveAttribute("aria-sort", "descending");
+  expect(within(bodyRow(0)).getByText("249.0")).toBeInTheDocument();
+});
+
+test("sorting goes back to the first page", async () => {
+  const user = userEvent.setup();
+  render(<WeatherTable weather={rawValues(250)} />);
+  await user.click(screen.getByRole("button", { name: "Next" }));
+
+  await user.click(screen.getByRole("button", { name: /Station/ }));
+
+  expect(screen.getByText("Rows 1–100 of 250")).toBeInTheDocument();
+});
+
+test("rows start sorted by time, so the stations' readings for each hour sit together", () => {
+  render(<WeatherTable weather={endOfSummerTime()} />);
+
+  expect(screen.getByRole("columnheader", { name: /Time/ })).toHaveAttribute(
+    "aria-sort",
+    "ascending",
+  );
+  const times = bodyRows().map((row) => within(row).getAllByRole("cell")[1]?.textContent);
+  expect(times).toEqual([
+    "2025-10-26T01:00:00+02:00",
+    "2025-10-26T01:00:00+02:00",
+    "2025-10-26T02:00:00+02:00",
+    "2025-10-26T02:00:00+01:00",
+    "2025-10-26T02:00:00+01:00",
+    "2025-10-26T03:00:00+01:00",
+  ]);
+});
+
+test("a first click on Time shows the newest rows first", async () => {
+  render(<WeatherTable weather={endOfSummerTime()} />);
+
+  await userEvent.click(screen.getByRole("button", { name: /Time/ }));
+
+  expect(screen.getByRole("columnheader", { name: /Time/ })).toHaveAttribute(
+    "aria-sort",
+    "descending",
+  );
 });

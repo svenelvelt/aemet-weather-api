@@ -34,7 +34,7 @@ test("sends the chosen times, stations, aggregation and fields", async () => {
   await user.clear(screen.getByLabelText(/End/));
   await user.type(screen.getByLabelText(/End/), "2025-03-31T00:00");
   await user.click(screen.getByLabelText("Gabriel de Castilla"));
-  await user.selectOptions(screen.getByLabelText("Aggregation"), "daily");
+  await user.selectOptions(screen.getByLabelText("Values"), "daily");
   await user.click(screen.getByLabelText("Pressure"));
   await user.click(screen.getByRole("button", { name: "Show weather" }));
 
@@ -55,7 +55,7 @@ test("can't be sent without a station", async () => {
   await user.click(screen.getByLabelText("Gabriel de Castilla"));
 
   expect(screen.getByRole("button", { name: "Show weather" })).toBeDisabled();
-  expect(screen.getByText("Choose at least one station.")).toBeInTheDocument();
+  expect(screen.getByText("Please select at least one station.")).toBeInTheDocument();
 });
 
 test("can't be sent again while a request is running", () => {
@@ -80,5 +80,54 @@ test("sends stations and fields in their usual order, whatever order they were t
       stations: ["89064", "89070"],
       fields: ["temperature", "pressure", "wind_speed"],
     }),
+  );
+});
+
+test("warns about a range the API would refuse, and can't be sent", async () => {
+  const user = userEvent.setup();
+  render(<QueryForm stations={STATIONS} busy={false} onSubmit={vi.fn()} />);
+
+  await user.selectOptions(screen.getByLabelText("Values"), "none");
+  await user.clear(screen.getByLabelText(/End/));
+  await user.type(screen.getByLabelText(/End/), "2025-12-31T00:00");
+
+  expect(screen.getByText(/available for periods of up to 31 days/)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Show weather" })).toBeDisabled();
+});
+
+test("can't be sent without a start or an end", async () => {
+  const user = userEvent.setup();
+  render(<QueryForm stations={STATIONS} busy={false} onSubmit={vi.fn()} />);
+
+  await user.clear(screen.getByLabelText(/Start/));
+
+  expect(screen.getByRole("button", { name: "Show weather" })).toBeDisabled();
+});
+
+test("marks the dates as invalid while the range would be refused", async () => {
+  const user = userEvent.setup();
+  render(<QueryForm stations={STATIONS} busy={false} onSubmit={vi.fn()} />);
+  expect(screen.getByLabelText(/Start/)).toHaveAttribute("aria-invalid", "false");
+
+  await user.clear(screen.getByLabelText(/End/));
+  await user.type(screen.getByLabelText(/End/), "2025-10-25T00:00");
+
+  expect(screen.getByLabelText(/Start/)).toHaveAttribute("aria-invalid", "true");
+  expect(screen.getByLabelText(/End/)).toHaveAttribute("aria-invalid", "true");
+  expect(screen.getByLabelText(/End/)).toHaveAccessibleDescription(
+    "The end must be later than the start.",
+  );
+});
+
+test("marks the stations as invalid when none is ticked", async () => {
+  const user = userEvent.setup();
+  render(<QueryForm stations={STATIONS} busy={false} onSubmit={vi.fn()} />);
+
+  await user.click(screen.getByLabelText("Juan Carlos I"));
+  await user.click(screen.getByLabelText("Gabriel de Castilla"));
+
+  expect(screen.getByLabelText("Juan Carlos I")).toHaveAttribute("aria-invalid", "true");
+  expect(screen.getByLabelText("Juan Carlos I")).toHaveAccessibleDescription(
+    "Please select at least one station.",
   );
 });

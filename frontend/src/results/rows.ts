@@ -35,6 +35,19 @@ function byInstant(first: ChartRow, second: ChartRow): number {
   return Date.parse(first.datetime) - Date.parse(second.datetime);
 }
 
+/**
+ * At most `limit` rows, keeping every `step`th one from the first. SVG charts
+ * slow down with thousands of points; the table still shows every row.
+ */
+export function thinned<T>(rows: T[], limit: number): { rows: T[]; step: number } {
+  const step = Math.ceil(rows.length / limit);
+  if (step <= 1) {
+    return { rows, step: 1 };
+  }
+  const kept = rows.filter((_, index) => index % step === 0);
+  return { rows: kept, step };
+}
+
 /** Each station's rows in turn, in the order the API sent them. */
 export function tableRows(weather: WeatherOut): TableRow[] {
   const rows: TableRow[] = [];
@@ -45,6 +58,64 @@ export function tableRows(weather: WeatherOut): TableRow[] {
     }
   }
   return rows;
+}
+
+export type SortColumn = "station" | "datetime" | Field;
+
+export interface Sort {
+  column: SortColumn;
+  direction: "ascending" | "descending";
+}
+
+type Comparison = (first: TableRow, second: TableRow) => number;
+
+/**
+ * The rows sorted by one column. The sort is stable, so rows that tie keep the
+ * API's order. Missing values go last in either direction.
+ */
+export function sortedRows(rows: TableRow[], sort: Sort): TableRow[] {
+  const sign = sort.direction === "ascending" ? 1 : -1;
+  const compare = comparisonFor(sort.column, sign);
+  return rows.toSorted(compare);
+}
+
+function comparisonFor(column: SortColumn, sign: number): Comparison {
+  switch (column) {
+    case "station":
+      return (first, second) => sign * first.station.localeCompare(second.station);
+    case "datetime":
+      // Every label carries its offset, so parsing gives the exact instant.
+      return (first, second) =>
+        sign * (Date.parse(first.point.datetime) - Date.parse(second.point.datetime));
+    default:
+      return (first, second) =>
+        compareValues(first.point[column] ?? null, second.point[column] ?? null, sign);
+  }
+}
+
+function compareValues(first: number | null, second: number | null, sign: number): number {
+  if (first === second) {
+    return 0;
+  }
+  if (first === null) {
+    return 1;
+  }
+  if (second === null) {
+    return -1;
+  }
+  return sign * (first - second);
+}
+
+/**
+ * A value for the table: averages with two decimals (the API rounds them to
+ * two), raw values with one (as AEMET measures them), so the columns line up.
+ */
+export function formatValue(value: number | null | undefined, aggregation: Aggregation): string {
+  if (value === null || value === undefined) {
+    return "–";
+  }
+  const decimals = aggregation === "none" ? 1 : 2;
+  return value.toFixed(decimals);
 }
 
 /**

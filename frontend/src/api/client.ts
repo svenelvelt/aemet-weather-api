@@ -110,7 +110,7 @@ function unexpectedAnswer(status: number): ProblemOut {
     type: "about:blank",
     title: "Unexpected answer",
     status,
-    detail: `The service sent an unexpected answer (HTTP ${String(status)}).`,
+    detail: `Unexpected response from the service (HTTP ${String(status)}).`,
   };
 }
 

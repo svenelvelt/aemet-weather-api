@@ -5,7 +5,7 @@ import { expect, test } from "vitest";
 import type { WeatherQuery } from "../api/client";
 import { server } from "../test/server";
 import { endOfSummerTime } from "../test/weather";
-import { useWeather, type WeatherState } from "./useWeather";
+import { useWeather } from "./useWeather";
 
 const QUERY: WeatherQuery = {
   start: "2025-10-26T00:00:00",
@@ -31,11 +31,19 @@ test("starts idle and ends with the answer", async () => {
 });
 
 test("reports progress while months load from AEMET", async () => {
+  // The second answer waits until the test has seen the progress.
+  let allowSecondAnswer = () => {
+    // Replaced below, once the promise exists.
+  };
+  const secondAnswerAllowed = new Promise<void>((resolve) => {
+    allowSecondAnswer = resolve;
+  });
   let calls = 0;
   server.use(
-    http.get("/api/v1/weather", () => {
+    http.get("/api/v1/weather", async () => {
       calls += 1;
       if (calls > 1) {
+        await secondAnswerAllowed;
         return HttpResponse.json(endOfSummerTime());
       }
       const loading = {
@@ -52,23 +60,21 @@ test("reports progress while months load from AEMET", async () => {
       });
     }),
   );
-  const seen: WeatherState[] = [];
-  const { result } = renderHook(() => {
-    const hook = useWeather();
-    seen.push(hook.state);
-    return hook;
-  });
+  const { result } = renderHook(() => useWeather());
 
   act(() => {
     result.current.load(QUERY);
   });
   await waitFor(() => {
-    expect(result.current.state.status).toBe("done");
+    expect(result.current.state).toEqual({
+      status: "waiting",
+      waiting: { reason: "loading", monthsLoaded: 1, monthsTotal: 3, seconds: 0 },
+    });
   });
+  allowSecondAnswer();
 
-  expect(seen).toContainEqual({
-    status: "waiting",
-    waiting: { reason: "loading", monthsLoaded: 1, monthsTotal: 3, seconds: 0 },
+  await waitFor(() => {
+    expect(result.current.state.status).toBe("done");
   });
   expect(calls).toBe(2);
 });
@@ -84,7 +90,7 @@ test("a failure ends with a message for people", async () => {
   await waitFor(() => {
     expect(result.current.state).toEqual({
       status: "failed",
-      message: "The service could not be reached. Check your connection and try again.",
+      message: "The service could not be reached. Please check your connection and try again.",
     });
   });
 });

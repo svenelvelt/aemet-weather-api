@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 
-import { endOfSummerTime } from "../test/weather";
+import { endOfSummerTime, rawValues } from "../test/weather";
 import { WeatherChart } from "./WeatherChart";
 
 // jsdom does no layout, so every element measures 0 × 0 and Recharts would draw
@@ -33,4 +33,18 @@ test("draws a line per station", () => {
 
   const firstChart = container.querySelector("figure");
   expect(firstChart?.querySelectorAll(".recharts-line")).toHaveLength(2);
+});
+
+test("says when the chart shows only some of the points", () => {
+  render(<WeatherChart weather={rawValues(3000)} />);
+
+  expect(
+    screen.getByText("Showing 1 in 2 points (1500 of 3000). The table has all of them."),
+  ).toBeInTheDocument();
+});
+
+test("says nothing about thinning when every point is drawn", () => {
+  render(<WeatherChart weather={endOfSummerTime()} />);
+
+  expect(screen.queryByText(/Showing 1 in/)).not.toBeInTheDocument();
 });

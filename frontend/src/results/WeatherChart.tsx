@@ -10,12 +10,14 @@ import {
 } from "recharts";
 
 import type { Field, WeatherOut } from "../api/generated";
-import { fieldHeading } from "../fields";
-import { chartRows, shortLabel, type ChartRow } from "./rows";
+import { fieldHeading, valueWithUnit } from "../fields";
+import { chartRows, shortLabel, thinned, type ChartRow } from "./rows";
+import styles from "./WeatherChart.module.css";
 
 const CHART_HEIGHT = 260;
-
-// One colour per station, in request order; distinct for colour-blind readers.
+// About one point per pixel of a wide screen: more only slows the chart down.
+const MAX_POINTS = 1500;
+// One colour per station, in request order; told apart by colour-blind readers too.
 const STATION_COLOURS = ["#0b6bcb", "#d55e00", "#009e73", "#cc79a7"];
 
 /** One line chart per requested field, with a line per station. */
@@ -30,10 +32,11 @@ export function WeatherChart({ weather }: { weather: WeatherOut }) {
 }
 
 function FieldChart({ weather, field }: { weather: WeatherOut; field: Field }) {
-  const rows = chartRows(weather, field);
+  const allRows = chartRows(weather, field);
+  const { rows, step } = thinned(allRows, MAX_POINTS);
 
   return (
-    <figure>
+    <figure className={styles.figure}>
       <h3>{fieldHeading(field)}</h3>
       <ResponsiveContainer width="100%" height={CHART_HEIGHT}>
         <LineChart data={rows}>
@@ -47,8 +50,9 @@ function FieldChart({ weather, field }: { weather: WeatherOut; field: Field }) {
             minTickGap={24}
           />
           <YAxis domain={["auto", "auto"]} />
-          <Tooltip />
-          <Legend />
+          <Tooltip formatter={valueWithUnit(field)} />
+          {/* In request order, like the table, not sorted by name. */}
+          <Legend itemSorter={null} />
           {weather.results.map((result, index) => (
             <Line
               key={result.station_id}
@@ -61,6 +65,11 @@ function FieldChart({ weather, field }: { weather: WeatherOut; field: Field }) {
           ))}
         </LineChart>
       </ResponsiveContainer>
+      {step > 1 && (
+        <figcaption className={styles.caption}>
+          Showing 1 in {step} points ({rows.length} of {allRows.length}). The table has all of them.
+        </figcaption>
+      )}
     </figure>
   );
 }

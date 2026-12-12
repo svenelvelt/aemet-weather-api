@@ -6,6 +6,8 @@ export default defineConfig({
   server: {
     // Same origin as in production, where nginx proxies /api: no CORS needed.
     proxy: { "/api": "http://127.0.0.1:8000" },
+    // Coverage reports are written here by the tests; they are not part of the page.
+    watch: { ignored: ["**/coverage/**"] },
   },
   test: {
     environment: "jsdom",

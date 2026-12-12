@@ -111,7 +111,7 @@ describe("fetchWeather", () => {
     const problem = (error as ApiProblemError).problem;
     expect(problem.type).toBe("about:blank");
     expect(problem.status).toBe(502);
-    expect(problem.detail).toBe("The service sent an unexpected answer (HTTP 502).");
+    expect(problem.detail).toBe("Unexpected response from the service (HTTP 502).");
     expect((error as ApiProblemError).retryAfterSeconds).toBeNull();
   });
 
