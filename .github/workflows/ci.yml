@@ -122,10 +122,9 @@ jobs:
       # Every locked package, dev tools included: they run here in CI too.
       - run: uv export --locked --no-emit-project --format requirements-txt -o "$RUNNER_TEMP/requirements.txt"
       - run: uvx pip-audit@2.10.1 -r "$RUNNER_TEMP/requirements.txt" --require-hashes --disable-pip
-      # Only what ships to browsers. The dev tools' findings (cross-spawn on Windows,
-      # js-yaml on untrusted YAML) don't apply here: the type generator, which pins
-      # them, reads only our own OpenAPI JSON.
-      - run: npm audit --omit=dev
+      # Dev tools included, as for the backend. The type generator pins outdated
+      # js-yaml and cross-spawn; package.json overrides them with patched versions.
+      - run: npm audit
         working-directory: frontend
 
   image:

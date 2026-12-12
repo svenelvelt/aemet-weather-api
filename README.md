@@ -313,7 +313,7 @@ at 100% line and branch coverage with a 90% gate.
 **CI** (GitHub Actions) on every push: a gitleaks secret scan; ruff, `ruff format` and
 `mypy --strict`; the backend tests under four time zones and Python 3.13 and 3.14; the front
 end's ESLint (typescript-eslint, strict type-checked), types, tests and build; the API types
-drift check; `pip-audit` and `npm audit --omit=dev`; and both images built, the Compose stack
+drift check; `pip-audit` and `npm audit`; and both images built, the Compose stack
 started and the smoke test run against it. Pre-commit hooks run the same checks, and
 Dependabot proposes dependency, Actions and base image updates weekly.
 
@@ -359,7 +359,7 @@ Backend (needs [uv](https://docs.astral.sh/uv/), and Docker for the Postgres tes
 ```bash
 cd backend
 uv sync
-uv run pytest                        # everything, with coverage
+uv run pytest --cov                  # everything, with coverage
 uv run pytest -m "not integration"   # the quick loop, no Docker
 uv run ruff check && uv run ruff format --check && uv run mypy
 ```
