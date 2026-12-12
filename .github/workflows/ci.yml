@@ -69,7 +69,7 @@ jobs:
       - run: uv run pytest --cov --cov-report=term
 
   frontend:
-    name: Front end lint, types, tests and build
+    name: Frontend lint, types, tests and build
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -89,7 +89,7 @@ jobs:
       - run: npm run build
 
   api-types:
-    name: Front end types match the API
+    name: Frontend types match the API
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

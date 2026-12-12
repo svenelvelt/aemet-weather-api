@@ -26,7 +26,7 @@ def test_the_document_needs_no_environment(monkeypatch: pytest.MonkeyPatch, tmp_
 
 def test_the_document_ends_with_a_newline() -> None:
     # Otherwise the end-of-file pre-commit hook rewrites the committed copy, and CI's
-    # check that the front end's types match the API fails on a clean checkout.
+    # check that the frontend's types match the API fails on a clean checkout.
     assert openapi_document().endswith("}\n")
 
 

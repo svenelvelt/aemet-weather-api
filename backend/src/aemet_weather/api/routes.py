@@ -31,7 +31,7 @@ def operation_id(route: APIRoute) -> str:
     """Name each operation in the OpenAPI document after its route function, e.g. `get_weather`.
 
     FastAPI's default adds the path and method (`get_weather_api_v1_weather_get`),
-    which makes the front end's generated type names long and hard to read.
+    which makes the frontend's generated type names long and hard to read.
     """
     return route.name
 

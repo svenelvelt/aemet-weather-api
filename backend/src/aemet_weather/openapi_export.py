@@ -1,4 +1,4 @@
-"""Write the API's OpenAPI document; the front end generates its types from it.
+"""Write the API's OpenAPI document; the frontend generates its types from it.
 
 Run it from `backend/` with `uv run export-openapi ../frontend/openapi.json`.
 """
