@@ -48,21 +48,21 @@ def test_nothing_stored_loads_every_month_oldest_first_station_by_station() -> N
         ("89064", utc(2025, 1, 1), False),
         ("89064", utc(2025, 2, 1), False),
     ]
-    assert (result.months_needed, result.missing_deferred, result.rechecks_deferred) == (4, 0, 0)
+    assert (result.months_total, result.missing_deferred, result.rechecks_deferred) == (4, 0, 0)
 
 
 def test_months_before_the_stations_first_data_are_left_out() -> None:
     result = plan(TimeRange(utc(2004, 12, 1), utc(2005, 2, 1)), [GDC])
 
     assert [m.month.start for m in result.to_load] == [utc(2005, 1, 1)]
-    assert result.months_needed == 1
+    assert result.months_total == 1
 
 
 def test_months_in_the_future_are_left_out() -> None:
     result = plan(TimeRange(utc(2026, 12, 1), utc(2027, 3, 1)), [JCI])
 
     assert [m.month.start for m in result.to_load] == [utc(2026, 12, 1)]
-    assert result.months_needed == 1
+    assert result.months_total == 1
 
 
 def test_months_stored_and_still_fresh_are_left_out() -> None:
@@ -71,7 +71,7 @@ def test_months_stored_and_still_fresh_are_left_out() -> None:
     result = plan(TimeRange(utc(2024, 12, 1), utc(2025, 2, 1)), [JCI], chunks)
 
     assert [m.month.start for m in result.to_load] == [utc(2025, 1, 1)]
-    assert result.months_needed == 2
+    assert result.months_total == 2
 
 
 def test_rechecks_come_after_every_month_never_stored() -> None:
@@ -98,7 +98,7 @@ def test_the_budget_goes_to_months_never_stored_first() -> None:
     result = plan(UP_TO_NOW, [JCI, GDC], chunks, budget=2)
 
     assert loads(result) == [("89064", utc(2026, 12, 1), False), ("89070", utc(2026, 11, 1), False)]
-    assert (result.months_needed, result.missing_deferred, result.rechecks_deferred) == (4, 1, 1)
+    assert (result.months_total, result.missing_deferred, result.rechecks_deferred) == (4, 1, 1)
 
 
 def test_rechecks_use_what_is_left_of_the_budget() -> None:
@@ -108,7 +108,7 @@ def test_rechecks_use_what_is_left_of_the_budget() -> None:
     result = plan(UP_TO_NOW, [JCI], chunks, budget=2)
 
     assert loads(result) == [("89064", utc(2026, 12, 1), False), ("89064", utc(2026, 11, 1), True)]
-    assert (result.months_needed, result.missing_deferred, result.rechecks_deferred) == (2, 0, 0)
+    assert (result.months_total, result.missing_deferred, result.rechecks_deferred) == (2, 0, 0)
 
 
 def test_a_budget_below_one_is_refused() -> None:
@@ -132,7 +132,7 @@ def test_every_budget_loads_what_it_can_and_counts_the_rest(budget: int) -> None
     assert len(result.to_load) == min(budget, 6)
     assert rechecks == sorted(rechecks)  # every never-stored month before any recheck
     assert rechecks.count(False) + result.missing_deferred == 4
-    assert result.months_needed == 6
+    assert result.months_total == 6
     assert rechecks.count(True) + result.rechecks_deferred == 2
 
 
@@ -147,5 +147,5 @@ def test_a_retry_continues_where_the_last_request_stopped_against_the_same_total
     retry = plan(OLD_MONTHS, [JCI, GDC], chunks, budget=4)
 
     assert loads(retry) == [("89070", utc(2025, 4, 1), False), ("89070", utc(2025, 5, 1), False)]
-    assert first.months_needed == retry.months_needed == 6
+    assert first.months_total == retry.months_total == 6
     assert (first.missing_deferred, retry.missing_deferred) == (2, 0)

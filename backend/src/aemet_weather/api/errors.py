@@ -23,9 +23,9 @@ from aemet_weather.api.schemas import (
 )
 from aemet_weather.ports import StoreUnavailableError
 from aemet_weather.service import (
-    InvalidUpstreamResponseError,
     LoadingInProgressError,
-    UpstreamUnavailableError,
+    SourceUnavailableError,
+    UnusableSourceAnswerError,
 )
 
 logger = logging.getLogger(__name__)
@@ -54,7 +54,7 @@ async def _on_loading(request: Request, error: LoadingInProgressError) -> JSONRe
     return _loading(error)
 
 
-async def _on_source_unavailable(request: Request, error: UpstreamUnavailableError) -> JSONResponse:
+async def _on_source_unavailable(request: Request, error: SourceUnavailableError) -> JSONResponse:
     detail = f"AEMET did not answer or refused the call; {_retry(error.retry_after)}."
     body = _body(
         "/problems/source-unavailable",
@@ -66,7 +66,7 @@ async def _on_source_unavailable(request: Request, error: UpstreamUnavailableErr
 
 
 async def _on_invalid_source_answer(
-    request: Request, error: InvalidUpstreamResponseError
+    request: Request, error: UnusableSourceAnswerError
 ) -> JSONResponse:
     detail = "Some of the requested data could not be loaded; the error has been logged."
     body = _body(
@@ -98,8 +98,8 @@ ERROR_HANDLERS: Final[dict[int | type[Exception], ErrorHandler]] = {
     InvalidQueryError: _on_invalid_query,
     RequestValidationError: _on_invalid_request,
     LoadingInProgressError: _on_loading,
-    UpstreamUnavailableError: _on_source_unavailable,
-    InvalidUpstreamResponseError: _on_invalid_source_answer,
+    SourceUnavailableError: _on_source_unavailable,
+    UnusableSourceAnswerError: _on_invalid_source_answer,
     StoreUnavailableError: _on_store_unavailable,
 }
 

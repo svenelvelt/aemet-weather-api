@@ -45,7 +45,7 @@ test("shows a failure as an alert", () => {
   expect(screen.getByRole("alert")).toHaveTextContent("It broke.");
 });
 
-test("warns when some data could not be refreshed", () => {
+test("warns when some data could not be rechecked", () => {
   const answer = { weather: endOfSummerTime(), stale: true };
   render(<LoadStatus state={{ status: "done", answer }} onCancel={vi.fn()} />);
 

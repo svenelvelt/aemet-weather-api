@@ -4,6 +4,7 @@ import asyncio
 import logging
 import time
 from datetime import datetime, timedelta
+from typing import Final
 
 from sqlalchemy import Select, delete, func, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -16,8 +17,8 @@ logger = logging.getLogger(__name__)
 
 # Any fixed number works, as long as nothing else in the database locks it.
 # These are the bytes of "AEMET", so it is easy to recognise in pg_locks.
-_LOCK_ID = 0x41454D4554
-_KEEP_CALLS_FOR = timedelta(days=7)
+_LOCK_ID: Final = 0x41454D4554
+_KEEP_CALLS_FOR: Final = timedelta(days=7)
 
 
 class UpstreamRateLimiter:

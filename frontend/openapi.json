@@ -8,7 +8,7 @@
     "/api/v1/weather": {
       "get": {
         "summary": "Get Weather",
-        "description": "Observations of the requested stations, raw or averaged in Europe/Madrid time.\n\nThe header `X-Data-Stale: true` says some stored months could not be\nrefreshed from AEMET.",
+        "description": "Observations of the requested stations, raw or averaged in Europe/Madrid time.\n\nThe header `X-Data-Stale: true` says some stored months could not be\nrechecked with AEMET.",
         "operationId": "get_weather",
         "parameters": [
           {

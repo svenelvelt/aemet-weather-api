@@ -7,7 +7,7 @@ from datetime import timedelta
 from enum import StrEnum
 from typing import Final
 
-logger: Final = logging.getLogger(__name__)
+logger = logging.getLogger(__name__)
 
 # What callers are told while the single trial call runs: it usually takes
 # about a second, after which the circuit is closed or open again.

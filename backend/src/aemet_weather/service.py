@@ -7,6 +7,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from functools import partial
+from typing import Final
 
 from aemet_weather.domain.aggregation import DataPoint, aggregate
 from aemet_weather.domain.chunks import Chunk, ChunkStatus, FreshnessPolicy
@@ -31,14 +32,14 @@ logger = logging.getLogger(__name__)
 # What a month's load may fail with and still leave the service working: the
 # source's own errors, an open circuit, or our rate limiter refusing. Anything
 # else (a bug, the database being down) is raised to the caller as it is.
-_LOAD_FAILURES = (SourceError, CircuitOpenError, NoCallSlotError)
+_LOAD_FAILURES: Final = (SourceError, CircuitOpenError, NoCallSlotError)
 
 
 class WeatherServiceError(Exception):
     """Base for the answers the service gives instead of data."""
 
 
-class UpstreamUnavailableError(WeatherServiceError):
+class SourceUnavailableError(WeatherServiceError):
     """A month never stored could not be loaded: the source is down or refusing calls."""
 
     def __init__(self, retry_after: timedelta) -> None:
@@ -48,7 +49,7 @@ class UpstreamUnavailableError(WeatherServiceError):
         self.retry_after = retry_after
 
 
-class InvalidUpstreamResponseError(WeatherServiceError):
+class UnusableSourceAnswerError(WeatherServiceError):
     """A month never stored could not be loaded: the source's answer was unusable."""
 
 
@@ -164,8 +165,8 @@ class WeatherService:
     async def weather(self, query: WeatherQuery) -> WeatherReport:
         """Load what the query needs, then read and aggregate each station's series.
 
-        Raises LoadingInProgressError, UpstreamUnavailableError or
-        InvalidUpstreamResponseError when a month never stored is still missing.
+        Raises LoadingInProgressError, SourceUnavailableError or
+        UnusableSourceAnswerError when a month never stored is still missing.
         """
         stored = {}
         for station in query.stations:
@@ -308,8 +309,8 @@ class WeatherService:
             raise _caller_error(errors, self._limits.retry_after) from errors[0]
 
         still_missing = len(missing) + plan.missing_deferred
-        months_loaded = plan.months_needed - still_missing
-        raise LoadingInProgressError(months_loaded, plan.months_needed, self._limits.retry_after)
+        months_loaded = plan.months_total - still_missing
+        raise LoadingInProgressError(months_loaded, plan.months_total, self._limits.retry_after)
 
     # --- Reading ----------------------------------------------------------------------------
 
@@ -370,13 +371,13 @@ def _is_stale(plan: LoadPlan, unfinished: Sequence[MonthLoad]) -> bool:
 def _caller_error(errors: Sequence[Exception], default_wait: timedelta) -> WeatherServiceError:
     """The answer for months that failed to load: unusable answers first, else unavailable."""
     if any(isinstance(error, InvalidSourceResponseError) for error in errors):
-        return InvalidUpstreamResponseError("the source's answer could not be used")
+        return UnusableSourceAnswerError("the source's answer could not be used")
 
     waits = []
     for error in errors:
         if isinstance(error, CircuitOpenError | NoCallSlotError):
             waits.append(error.retry_after)
-    return UpstreamUnavailableError(max(waits, default=default_wait))
+    return SourceUnavailableError(max(waits, default=default_wait))
 
 
 def _since(started: float) -> timedelta:

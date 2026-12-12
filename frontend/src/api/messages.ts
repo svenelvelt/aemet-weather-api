@@ -2,7 +2,7 @@ import { ApiProblemError } from "./client";
 import type { InvalidQueryOut, LoadingOut } from "./generated";
 
 // The API's parameter names, as the form labels them.
-const FIELD_NAMES: Record<string, string> = {
+const PARAM_LABELS: Record<string, string> = {
   start: "Start",
   end: "End",
   station: "Stations",
@@ -45,7 +45,7 @@ function problemMessage(error: ApiProblemError): string {
 
 function invalidQueryMessage(problem: InvalidQueryOut): string {
   const corrections = problem.errors.map((item) => {
-    const name = FIELD_NAMES[item.param] ?? item.param;
+    const name = PARAM_LABELS[item.param] ?? item.param;
     return `${name}: ${item.message}.`;
   });
   return `The request is not valid. Please correct the following: ${corrections.join(" ")}`;

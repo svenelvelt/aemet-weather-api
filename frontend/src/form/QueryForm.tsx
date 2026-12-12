@@ -3,16 +3,10 @@ import { useId, useState, type SyntheticEvent } from "react";
 import type { WeatherQuery } from "../api/client";
 import type { Aggregation, Field, StationOut } from "../api/generated";
 import { toApiTime } from "../api/time";
+import { AGGREGATION_LABELS, AGGREGATION_ORDER } from "../aggregations";
 import { FIELD_LABELS, FIELD_ORDER } from "../fields";
-import { rangeWarning } from "./limits";
+import { MAX_DAYS_RAW, MAX_YEARS_AVERAGED, problemWithRange } from "./limits";
 import styles from "./QueryForm.module.css";
-
-const AGGREGATIONS: readonly { id: Aggregation; label: string }[] = [
-  { id: "none", label: "Every 10 minutes" },
-  { id: "hourly", label: "Hourly averages" },
-  { id: "daily", label: "Daily averages" },
-  { id: "monthly", label: "Monthly averages" },
-];
 
 // The day summer time ended in 2025: hourly, it shows 02:00 twice.
 const DEFAULT_START = "2025-10-26T00:00";
@@ -36,7 +30,7 @@ export function QueryForm({ stations, busy, onSubmit }: Props) {
 
   const noStation = stationIds.length === 0;
   const stationProblem = noStation ? "Please select at least one station." : null;
-  const rangeProblem = rangeWarning(start, end, aggregation);
+  const rangeProblem = problemWithRange(start, end, aggregation);
   const problems = [stationProblem, rangeProblem].filter((problem) => problem !== null);
   const incomplete = noStation || start === "" || end === "";
   const canSend = !busy && !incomplete && rangeProblem === null;
@@ -56,7 +50,7 @@ export function QueryForm({ stations, busy, onSubmit }: Props) {
     event.preventDefault();
     // Kept in the catalogue's order, whatever order they were ticked in.
     const chosenStations = stations.map((s) => s.id).filter((id) => stationIds.includes(id));
-    const chosenFields = FIELD_ORDER.filter((id) => fields.includes(id));
+    const chosenFields = FIELD_ORDER.filter((field) => fields.includes(field));
     onSubmit({
       start: toApiTime(start),
       end: toApiTime(end),
@@ -112,7 +106,8 @@ export function QueryForm({ stations, busy, onSubmit }: Props) {
           />
         </label>
         <p className={styles.hint}>
-          Madrid time. Up to 31 days of 10-minute values, or 10 years of averages.
+          Madrid time. Up to {MAX_DAYS_RAW} days of 10-minute values, or {MAX_YEARS_AVERAGED} years
+          of averages.
         </p>
       </fieldset>
 
@@ -126,9 +121,9 @@ export function QueryForm({ stations, busy, onSubmit }: Props) {
               setAggregation(event.target.value as Aggregation);
             }}
           >
-            {AGGREGATIONS.map((option) => (
-              <option key={option.id} value={option.id}>
-                {option.label}
+            {AGGREGATION_ORDER.map((option) => (
+              <option key={option} value={option}>
+                {AGGREGATION_LABELS[option]}
               </option>
             ))}
           </select>

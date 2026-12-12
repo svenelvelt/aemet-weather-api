@@ -100,7 +100,7 @@ curl 'http://localhost:8000/api/v1/weather?station=89064&start=2025-10-26T01:00:
 - `results` follow the order of the `station` parameters, and each point carries only the
   requested fields. Averages are rounded to two decimals, 10-minute values are passed
   through, and a missing value is `null`.
-- `X-Data-Stale: true` means some months couldn't be refreshed from AEMET just now, so the
+- `X-Data-Stale: true` means some months couldn't be rechecked with AEMET just now, so the
   stored data was served.
 - Every answer has an `X-Request-ID` header; send your own and it is kept, so your logs and
   the service's can be matched.

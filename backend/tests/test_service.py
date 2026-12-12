@@ -25,10 +25,10 @@ from aemet_weather.ports import (
 from aemet_weather.resilience.circuit_breaker import CircuitBreaker
 from aemet_weather.resilience.retry import RetryPolicy
 from aemet_weather.service import (
-    InvalidUpstreamResponseError,
     LoadingInProgressError,
     LoadLimits,
-    UpstreamUnavailableError,
+    SourceUnavailableError,
+    UnusableSourceAnswerError,
     WeatherQuery,
     WeatherReport,
     WeatherService,
@@ -258,7 +258,7 @@ async def test_a_month_never_stored_that_fails_makes_the_request_unavailable() -
     setup.source.returns(JCI.id, MARCH.start, readings(JCI, MARCH))
     setup.source.fails(JCI.id, APRIL.start, SourceDownError())
 
-    with pytest.raises(UpstreamUnavailableError) as unavailable:
+    with pytest.raises(SourceUnavailableError) as unavailable:
         await setup.service().weather(query(TimeRange(MARCH.start, APRIL.end)))
 
     assert unavailable.value.retry_after == timedelta(seconds=25)
@@ -269,14 +269,14 @@ async def test_an_unusable_answer_for_a_month_never_stored_is_its_own_error() ->
     setup = Setup()
     setup.source.fails(JCI.id, MARCH.start, SourceGarbageError())
 
-    with pytest.raises(InvalidUpstreamResponseError):
+    with pytest.raises(UnusableSourceAnswerError):
         await setup.service().weather(query(MARCH))
 
 
 async def test_a_refusal_by_the_rate_limiter_says_when_to_retry() -> None:
     setup = Setup(limiter=FakeRateLimiter(allowed=0, retry_after=timedelta(seconds=45)))
 
-    with pytest.raises(UpstreamUnavailableError) as unavailable:
+    with pytest.raises(SourceUnavailableError) as unavailable:
         await setup.service().weather(query(MARCH))
 
     assert unavailable.value.retry_after == timedelta(seconds=45)
@@ -287,7 +287,7 @@ async def test_an_open_circuit_says_when_to_retry_and_stops_the_retries() -> Non
     setup = Setup(failure_threshold=1)
     setup.source.fails(JCI.id, MARCH.start, SourceDownError())
 
-    with pytest.raises(UpstreamUnavailableError) as unavailable:
+    with pytest.raises(SourceUnavailableError) as unavailable:
         await setup.service().weather(query(MARCH))
 
     assert timedelta(seconds=59) < unavailable.value.retry_after <= timedelta(seconds=60)

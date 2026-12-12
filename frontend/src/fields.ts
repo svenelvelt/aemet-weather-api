@@ -10,7 +10,7 @@ export const FIELD_LABELS: Record<Field, string> = {
   wind_speed: "Wind speed",
 };
 
-export const FIELD_UNITS: Record<Field, string> = {
+const FIELD_UNITS: Record<Field, string> = {
   temperature: "°C",
   pressure: "hPa",
   wind_speed: "m/s",

@@ -28,14 +28,14 @@ class LoadPlan:
     """The months to load now, and what the budget left for later requests.
 
     Months never stored must be loaded before the request can answer; a
-    recheck that has to wait only makes the answer stale. `months_needed`
+    recheck that has to wait only makes the answer stale. `months_total`
     counts every station month the source can have, stored or not, so
     progress ("loaded 20 of 120") is measured against the same total on
     every retry of a request.
     """
 
     to_load: tuple[MonthLoad, ...]
-    months_needed: int
+    months_total: int
     missing_deferred: int
     rechecks_deferred: int
 
@@ -67,7 +67,7 @@ def plan_loads(
 
     return LoadPlan(
         to_load=(*missing_now, *rechecks_now),
-        months_needed=_months_needed(period, stations, now=now),
+        months_total=_months_total(period, stations, now=now),
         missing_deferred=len(missing) - len(missing_now),
         rechecks_deferred=len(rechecks) - len(rechecks_now),
     )
@@ -92,7 +92,7 @@ def _due_loads(
     return due
 
 
-def _months_needed(period: TimeRange, stations: Sequence[Station], *, now: datetime) -> int:
+def _months_total(period: TimeRange, stations: Sequence[Station], *, now: datetime) -> int:
     """Every station month the source can have, stored or not."""
     needed = 0
     for station in stations:

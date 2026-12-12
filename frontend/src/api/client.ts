@@ -23,7 +23,7 @@ export interface WeatherQuery {
 
 export interface WeatherAnswer {
   weather: WeatherOut;
-  /** Some stored months could not be refreshed from AEMET (`X-Data-Stale`). */
+  /** Some stored months could not be rechecked with AEMET (`X-Data-Stale`). */
   stale: boolean;
 }
 

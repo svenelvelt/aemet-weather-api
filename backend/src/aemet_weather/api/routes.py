@@ -24,7 +24,9 @@ from aemet_weather.storage.connections import check_database
 router = APIRouter(prefix="/api/v1")
 health_router = APIRouter(prefix="/health", tags=["health"])
 
-_TIME_FORMAT = "YYYY-MM-DDTHH:MM:SS, optionally with Z or ±HH:MM; without one it is Madrid time."
+_TIME_FORMAT: Final = (
+    "YYYY-MM-DDTHH:MM:SS, optionally with Z or ±HH:MM; without one it is Madrid time."
+)
 
 
 def operation_id(route: APIRoute) -> str:
@@ -81,7 +83,7 @@ async def get_weather(
     """Observations of the requested stations, raw or averaged in Europe/Madrid time.
 
     The header `X-Data-Stale: true` says some stored months could not be
-    refreshed from AEMET.
+    rechecked with AEMET.
     """
     query = weather_query(
         start=start,
