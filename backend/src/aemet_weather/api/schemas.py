@@ -1,6 +1,7 @@
 """The JSON shapes the API answers with."""
 
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
@@ -61,13 +62,31 @@ def _data_point(point: DataPoint) -> DataPointOut:
     return DataPointOut(datetime=point.at, **values)
 
 
-class ProblemOut(BaseModel):
-    """An error answer, as RFC 9457 problem details."""
+# Each kind of problem has its own `type` (RFC 9457), so clients can tell them apart
+# without reading `title` or `detail`, which are written for people. The types are
+# identifiers; the README's table of errors explains each one.
+PlainProblemType = Literal[
+    "/problems/source-unavailable",
+    "/problems/source-invalid-answer",
+    "/problems/store-unavailable",
+    "/problems/internal-error",
+    "about:blank",  # nothing to add to the HTTP status, such as 404 for an unknown path
+]
 
-    type: str = "about:blank"
+
+class ProblemDetails(BaseModel):
+    """The members every error answer has (RFC 9457 problem details)."""
+
+    type: str
     title: str
     status: int
     detail: str
+
+
+class ProblemOut(ProblemDetails):
+    """An error answer with nothing to add to the problem details."""
+
+    type: PlainProblemType
 
 
 class QueryProblemOut(BaseModel):
@@ -75,13 +94,17 @@ class QueryProblemOut(BaseModel):
     message: str
 
 
-class InvalidQueryOut(ProblemOut):
+class InvalidQueryOut(ProblemDetails):
+    """The query is invalid; `errors` names each wrong parameter."""
+
+    type: Literal["/problems/invalid-query"]
     errors: list[QueryProblemOut]
 
 
-class LoadingOut(ProblemOut):
+class LoadingOut(ProblemDetails):
     """Months are still loading from AEMET; retrying the same request continues."""
 
+    type: Literal["/problems/loading"]
     months_loaded: int
     months_total: int
 

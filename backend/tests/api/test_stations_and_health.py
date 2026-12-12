@@ -36,6 +36,7 @@ async def test_the_app_is_not_ready_without_its_database(client: httpx.AsyncClie
 
     assert response.status_code == 503
     assert response.headers["content-type"] == "application/problem+json"
+    assert response.json()["type"] == "/problems/store-unavailable"
     assert "Retry-After" in response.headers
 
 

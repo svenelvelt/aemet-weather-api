@@ -118,7 +118,7 @@ async def problems(response: httpx.Response) -> dict[str, str]:
     assert response.status_code == 422
     assert response.headers["content-type"] == "application/problem+json"
     body = response.json()
-    assert (body["type"], body["status"]) == ("about:blank", 422)
+    assert (body["type"], body["status"]) == ("/problems/invalid-query", 422)
     return {error["param"]: error["message"] for error in body["errors"]}
 
 
