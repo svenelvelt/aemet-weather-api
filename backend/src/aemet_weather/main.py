@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from aemet_weather import __version__
 from aemet_weather.aemet.client import AemetClient
 from aemet_weather.api.dependencies import Resources
-from aemet_weather.api.errors import add_error_handlers
+from aemet_weather.api.errors import ERROR_HANDLERS
 from aemet_weather.api.middleware import add_request_middleware
 from aemet_weather.api.routes import health_router, operation_id, router
 from aemet_weather.logs import configure_logging
@@ -44,6 +44,7 @@ def create_app(settings: Settings, *, tracing: TracerProvider | None = None) -> 
         version=__version__,
         lifespan=_lifespan,
         generate_unique_id_function=operation_id,
+        exception_handlers=ERROR_HANDLERS,
     )
     app.state.settings = settings
     app.state.tracing = tracing
@@ -51,7 +52,6 @@ def create_app(settings: Settings, *, tracing: TracerProvider | None = None) -> 
         trace_requests(app, tracing)
     app.include_router(router)
     app.include_router(health_router)
-    add_error_handlers(app)
     add_request_middleware(app)
     return app
 

@@ -105,12 +105,18 @@ class FreshnessPolicy:
     def should_fetch(
         self, month: TimeRange, chunk: Chunk | None, *, data_from: date, now: datetime
     ) -> bool:
+        """Whether `month` is due for a fetch; `chunk` is its stored record, if any."""
         if not may_have_data(month, data_from=data_from, now=now):
             return False
         if chunk is None:
             return True
         if chunk.month_start != month.start:
             raise ValueError(f"chunk is for the month of {chunk.month_start}, not {month.start}")
+
+        return self._due_again(month, chunk, now=now)
+
+    def _due_again(self, month: TimeRange, chunk: Chunk, *, now: datetime) -> bool:
+        """Whether a stored month is due for another fetch, by its age and status."""
         age = now - chunk.fetched_at
         ended_ago = now - month.end
         if ended_ago <= self.recent_for:

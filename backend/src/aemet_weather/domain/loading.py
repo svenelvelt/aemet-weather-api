@@ -58,26 +58,45 @@ def plan_loads(
     """
     if budget < 1:
         raise ValueError(f"budget must be at least 1, got {budget}")
-    needed = 0
-    missing: list[MonthLoad] = []
-    rechecks: list[MonthLoad] = []
-    for station in stations:
-        chunks = stored.get(station.id, {})
-        for month in months(period):
-            if may_have_data(month, data_from=station.data_from, now=now):
-                needed += 1
-            chunk = chunks.get(month.start)
-            if not policy.should_fetch(month, chunk, data_from=station.data_from, now=now):
-                continue
-            if chunk is None:
-                missing.append(MonthLoad(station.id, month, None))
-            else:
-                rechecks.append(MonthLoad(station.id, month, chunk))
+
+    due = _due_loads(period, stations, stored, policy=policy, now=now)
+    missing = [load for load in due if not load.recheck]
+    rechecks = [load for load in due if load.recheck]
     missing_now = missing[:budget]
     rechecks_now = rechecks[: budget - len(missing_now)]
+
     return LoadPlan(
         to_load=(*missing_now, *rechecks_now),
-        months_needed=needed,
+        months_needed=_months_needed(period, stations, now=now),
         missing_deferred=len(missing) - len(missing_now),
         rechecks_deferred=len(rechecks) - len(rechecks_now),
     )
+
+
+def _due_loads(
+    period: TimeRange,
+    stations: Sequence[Station],
+    stored: Mapping[str, Mapping[datetime, Chunk]],
+    *,
+    policy: FreshnessPolicy,
+    now: datetime,
+) -> list[MonthLoad]:
+    """Every station month due for a fetch: stations in order, months oldest first."""
+    due: list[MonthLoad] = []
+    for station in stations:
+        chunks = stored.get(station.id, {})
+        for month in months(period):
+            chunk = chunks.get(month.start)
+            if policy.should_fetch(month, chunk, data_from=station.data_from, now=now):
+                due.append(MonthLoad(station.id, month, chunk))
+    return due
+
+
+def _months_needed(period: TimeRange, stations: Sequence[Station], *, now: datetime) -> int:
+    """Every station month the source can have, stored or not."""
+    needed = 0
+    for station in stations:
+        for month in months(period):
+            if may_have_data(month, data_from=station.data_from, now=now):
+                needed += 1
+    return needed

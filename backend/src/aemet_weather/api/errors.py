@@ -2,14 +2,14 @@
 
 import logging
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Coroutine, Mapping, Sequence
 from datetime import timedelta
 from http import HTTPStatus
 from typing import Any, Final
 
-from fastapi import FastAPI, Request
+from fastapi import Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from starlette.exceptions import HTTPException
 
 from aemet_weather.api.query import InvalidQueryError, QueryProblem
@@ -35,63 +35,73 @@ PROBLEM_JSON: Final = "application/problem+json"
 _STORE_RETRY_AFTER: Final = timedelta(seconds=10)
 
 
-def add_error_handlers(app: FastAPI) -> None:
-    @app.exception_handler(HTTPException)
-    async def http_error(request: Request, error: HTTPException) -> JSONResponse:
-        """FastAPI's own answers, such as 404 for an unknown path, as problem details too."""
-        return _plain_http_error(request, error)
+async def _on_http_error(request: Request, error: HTTPException) -> JSONResponse:
+    """FastAPI's own answers, such as 404 for an unknown path, as problem details too."""
+    return _plain_http_error(request, error)
 
-    @app.exception_handler(InvalidQueryError)
-    async def invalid_query(request: Request, error: InvalidQueryError) -> JSONResponse:
-        return _invalid(error.problems)
 
-    @app.exception_handler(RequestValidationError)
-    async def invalid_request(request: Request, error: RequestValidationError) -> JSONResponse:
-        """FastAPI's own checks (missing or unknown values), in the same shape as ours."""
-        problems = [_problem_from(detail) for detail in error.errors()]
-        return _invalid(problems)
+async def _on_invalid_query(request: Request, error: InvalidQueryError) -> JSONResponse:
+    return _invalid(error.problems)
 
-    @app.exception_handler(LoadingInProgressError)
-    async def loading(request: Request, error: LoadingInProgressError) -> JSONResponse:
-        return _loading(error)
 
-    @app.exception_handler(UpstreamUnavailableError)
-    async def upstream_unavailable(
-        request: Request, error: UpstreamUnavailableError
-    ) -> JSONResponse:
-        detail = f"AEMET did not answer or refused the call; {_retry(error.retry_after)}."
-        body = _body(
-            "/problems/source-unavailable",
-            HTTPStatus.SERVICE_UNAVAILABLE,
-            "AEMET is unavailable",
-            detail,
-        )
-        return _respond(body, retry_after=error.retry_after)
+async def _on_invalid_request(request: Request, error: RequestValidationError) -> JSONResponse:
+    """FastAPI's own checks (missing or unknown values), in the same shape as ours."""
+    problems = [_problem_from(detail) for detail in error.errors()]
+    return _invalid(problems)
 
-    @app.exception_handler(InvalidUpstreamResponseError)
-    async def invalid_upstream(
-        request: Request, error: InvalidUpstreamResponseError
-    ) -> JSONResponse:
-        detail = "Some of the requested data could not be loaded; the error has been logged."
-        body = _body(
-            "/problems/source-invalid-answer",
-            HTTPStatus.BAD_GATEWAY,
-            "AEMET sent an answer that could not be used",
-            detail,
-        )
-        return _respond(body)
 
-    @app.exception_handler(StoreUnavailableError)
-    async def store_unavailable(request: Request, error: StoreUnavailableError) -> JSONResponse:
-        logger.error("answering 503: %s", error)
-        detail = f"The stored data can't be read right now; {_retry(_STORE_RETRY_AFTER)}."
-        body = _body(
-            "/problems/store-unavailable",
-            HTTPStatus.SERVICE_UNAVAILABLE,
-            "The database is unavailable",
-            detail,
-        )
-        return _respond(body, retry_after=_STORE_RETRY_AFTER)
+async def _on_loading(request: Request, error: LoadingInProgressError) -> JSONResponse:
+    return _loading(error)
+
+
+async def _on_source_unavailable(request: Request, error: UpstreamUnavailableError) -> JSONResponse:
+    detail = f"AEMET did not answer or refused the call; {_retry(error.retry_after)}."
+    body = _body(
+        "/problems/source-unavailable",
+        HTTPStatus.SERVICE_UNAVAILABLE,
+        "AEMET is unavailable",
+        detail,
+    )
+    return _respond(body, retry_after=error.retry_after)
+
+
+async def _on_invalid_source_answer(
+    request: Request, error: InvalidUpstreamResponseError
+) -> JSONResponse:
+    detail = "Some of the requested data could not be loaded; the error has been logged."
+    body = _body(
+        "/problems/source-invalid-answer",
+        HTTPStatus.BAD_GATEWAY,
+        "AEMET sent an answer that could not be used",
+        detail,
+    )
+    return _respond(body)
+
+
+async def _on_store_unavailable(request: Request, error: StoreUnavailableError) -> JSONResponse:
+    logger.error("answering 503: %s", error)
+    detail = f"The stored data can't be read right now; {_retry(_STORE_RETRY_AFTER)}."
+    body = _body(
+        "/problems/store-unavailable",
+        HTTPStatus.SERVICE_UNAVAILABLE,
+        "The database is unavailable",
+        detail,
+    )
+    return _respond(body, retry_after=_STORE_RETRY_AFTER)
+
+
+type ErrorHandler = Callable[[Request, Any], Coroutine[Any, Any, Response]]
+
+# Which error gets which answer; the app factory passes this to FastAPI(exception_handlers=...).
+ERROR_HANDLERS: Final[dict[int | type[Exception], ErrorHandler]] = {
+    HTTPException: _on_http_error,
+    InvalidQueryError: _on_invalid_query,
+    RequestValidationError: _on_invalid_request,
+    LoadingInProgressError: _on_loading,
+    UpstreamUnavailableError: _on_source_unavailable,
+    InvalidUpstreamResponseError: _on_invalid_source_answer,
+    StoreUnavailableError: _on_store_unavailable,
+}
 
 
 def internal_error() -> JSONResponse:
