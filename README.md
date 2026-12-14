@@ -106,7 +106,8 @@ curl 'http://localhost:8000/api/v1/weather?station=89064&start=2025-10-26T01:00:
   the service's can be matched.
 
 A period can be up to **31 days** of 10-minute values, or **3653 days (about 10 years)** of
-averages. Both limits are settings.
+averages. Both limits are settings, counted in Madrid calendar days, so a whole October fits
+although its 25-hour day makes it an hour longer.
 
 ### Errors
 
@@ -174,25 +175,35 @@ day has 23 or 25 hours twice a year, and trading works with exactly those local 
 
 ## How it works
 
+```mermaid
+flowchart TD
+    caller(["Caller or web page"]) -->|GET /api/v1/weather| api
+
+    subgraph app ["FastAPI app"]
+        api["api/<br/>check the query, map errors<br/>to problem details"]
+        api --> plan["WeatherService<br/>split the period into UTC months"]
+        plan --> fresh{"Month stored<br/>and fresh?"}
+        fresh -->|no| flight["Single flight<br/>one shared fetch per month"]
+        flight --> retry["Retry<br/>backoff with jitter"]
+        retry --> breaker["Circuit breaker"]
+        breaker --> limiter["Rate limiter<br/>15 calls a minute, all replicas"]
+        limiter --> client["AEMET client"]
+        client --> save["Replace the month<br/>in one transaction"]
+        save --> read
+        fresh -->|yes| read["Read start to end<br/>from the store"]
+        read --> agg["Aggregate in Madrid time<br/>pandas, in a worker thread"]
+    end
+
+    client -->|two-step download| aemet[("AEMET OpenData")]
+    limiter -.-> db
+    save -.-> db
+    read -.-> db[("Postgres<br/>observations, chunks,<br/>upstream_calls")]
+    agg --> answer(["JSON answer in Madrid time"])
 ```
-            ┌──────────── FastAPI app ─────────────┐
- request →  │ api/      routes, query parsing,     │
-            │           schemas, problem details   │
-            │            │                         │
-            │            ▼                         │
-            │ WeatherService                       │
-            │   ├─ split the period into months    │
-            │   ├─ per month: stored and fresh? ───┼──┐
-            │   │   no → single flight → limiter → │  │
-            │   │   AEMET client (retry, breaker) ─┼──┼─→ AEMET OpenData
-            │   │   → replace the month            │  │
-            │   ├─ read [start, end) from the store│  │
-            │   └─ aggregate (pandas, Madrid time) │  │
-            └──────────────────────────────────────┘  │
-                                                      ▼
-                          ObservationStore, RateLimiter (Protocols)
-                          └─ Postgres (SQLAlchemy Core, asyncpg)
-```
+
+Solid arrows are the path of a request; dotted arrows are database access. A month that is
+stored and fresh skips the whole fetch path, which is how repeated requests are answered
+without calling AEMET.
 
 Dependencies point inwards. `domain/` is pure Python with no I/O (models, time rules,
 aggregation, freshness rules). `service.py` reaches the store, the rate limiter and AEMET
@@ -223,8 +234,10 @@ needs it (there is no background job spending quota):
 
 | Month | Checked again |
 |---|---|
-| Has data, ended more than 30 days ago | Never |
-| Current, or ended less than 30 days ago | After 6 hours ("new data a few times per day") |
+| Never stored | Fetched by the first request that needs it |
+| Current, or ended 30 days ago or less ("recent") | After 6 hours ("new data a few times per day") |
+| Has data, no longer recent, but last fetched while it was | Once more: AEMET may have added readings since |
+| Has data, last fetched after it stopped being recent | Never |
 | No data, ended 30 days to 2 years ago (may await publication) | After 7 days |
 | No data, ended more than 2 years ago | Never: a real gap |
 | In the future, or before the station's first data | Never fetched |
@@ -234,7 +247,7 @@ needs it (there is no background job spending quota):
 | Concept | Where | Why |
 |---|---|---|
 | Stored months | `service.py`, `domain/chunks.py` | Repeats are answered from Postgres; AEMET is called once per month. |
-| Shared sliding-window rate limit | `storage/upstream_limiter.py` | At most 15 AEMET calls in any 60 s **across all replicas**: a Postgres advisory lock and the database clock. A per-minute counter would allow 30 around a minute boundary. AEMET documents 40/min, but its quota header started at about 20 in my tests. The table is also an audit log of every call. |
+| Shared sliding-window rate limit | `storage/upstream_limiter.py` | At most 15 AEMET calls in any 60 s **across all replicas**: a Postgres advisory lock and the database clock. A per-minute counter would allow 30 around a minute boundary. AEMET documents 40/min, but its quota header started at about 20 in my tests. The table also logs every call, kept for 7 days. |
 | Quota header | `service.py` | When AEMET says fewer than 3 calls remain, no new fetches start. |
 | Call budget per request | `service.py` | At most 10 AEMET calls per request, 4 at a time. A cold 10-year range answers `/problems/loading` with progress instead of using up the shared quota. |
 | Request deadline | `service.py` | A request waits for AEMET at most 20 s; running fetches finish in the background and the retry finds them stored. |
@@ -301,18 +314,18 @@ I wrote the code test-first; most commits add a test and the code that makes it 
 | Level | How |
 |---|---|
 | Domain | pytest, plus Hypothesis property tests for the time rules and bucket counts |
-| AEMET client | respx: the two-step download, each `estado`, `"NaN"`, ISO-8859-15, retries, the key as a header; recorded real responses in `tests/fixtures/` |
+| AEMET client | respx: the two-step download, each `estado`, `"NaN"`, repeated times, ISO-8859-15, retries, the key as a header; recorded real responses in `tests/fixtures/` |
 | Service | Fakes and an injected clock: freshness, retries, breaker, single flight, stale data, resumable loading, the event loop staying free |
 | Postgres | testcontainers (Postgres 18): migrations, the month replace, range reads, the rate limiter under concurrency and across a minute boundary, one end-to-end test |
 | HTTP API | httpx against the app: parameters, problem details, headers, the OpenAPI document |
 | Frontend | Vitest, Testing Library and MSW |
 
-450 backend tests (about 20 s; Docker for the Postgres ones) and 103 frontend tests, both
+460 backend tests (about 25 s; Docker for the Postgres ones) and 107 frontend tests, both
 at 100% line and branch coverage with a 90% gate.
 
 **CI** (GitHub Actions) on every push: a gitleaks secret scan; ruff, `ruff format` and
-`mypy --strict`; the backend tests under four time zones and Python 3.13 and 3.14; the front
-end's ESLint (typescript-eslint, strict type-checked), types, tests and build; the API types
+`mypy --strict`; the backend tests under four time zones and Python 3.13 and 3.14; the
+frontend's ESLint (typescript-eslint, strict type-checked), types, tests and build; the API types
 drift check; `pip-audit` and `npm audit`; and both images built, the Compose stack
 started and the smoke test run against it. Pre-commit hooks run the same checks, and
 Dependabot proposes dependency, Actions and base image updates weekly.
@@ -322,18 +335,21 @@ Dependabot proposes dependency, Actions and base image updates weekly.
 - **Logs** are JSON lines in containers, text locally (`LOG_FORMAT`). Lines carry the request
   id, each request ends with a summary line, and every AEMET call, retry, circuit change,
   rate-limit wait and stale answer is logged (never the key). The `upstream_calls` table is a
-  queryable audit trail of AEMET calls.
+  queryable audit trail of the last 7 days of AEMET calls.
 - **Tracing** with OpenTelemetry (FastAPI, httpx, SQLAlchemy) is optional: set
   `OTEL_ENABLED=true` and `COMPOSE_PROFILES=tracing`, and Compose starts Jaeger at
   http://localhost:16686. On Azure the traces would go to Application Insights.
-- **Performance.** The worst case the limits allow, 10 years of daily averages for one
-  station (about 526,000 rows), takes **1.9 s**. `EXPLAIN ANALYZE` shows a primary-key range
-  scan taking 38 ms; the rest is Python (moving rows, building objects, 0.38 s of pandas).
-  That Python work runs in a worker thread, so a long request doesn't hold up others or the
-  health checks; tests check that the event loop keeps running meanwhile. If it ever needs
-  to be faster: read straight into pandas, or average in SQL with
+- **Performance.** 10 years of daily averages for one station (about 526,000 rows) take
+  **1.9 s**. `EXPLAIN ANALYZE` shows a primary-key range scan taking 38 ms; the rest is
+  Python (moving rows, building objects, 0.38 s of pandas). The largest answer the limits
+  allow, hourly averages of both stations over 10 years, takes **4.6 s**: 175,000 points,
+  16.5 MB of JSON. Reading and averaging run in a worker thread, so a long request doesn't
+  hold up others or the health checks (tests check that the event loop keeps running).
+  Building the JSON does run on the event loop and pauses it for up to 0.5 s at that size.
+  If it ever needs to be faster: read straight into pandas, or average in SQL with
   `date_trunc('day', observed_at, 'Europe/Madrid')` (truncating an already converted
-  timestamp gets DST days wrong).
+  timestamp gets DST days wrong); and for answers that large, a shorter range limit for
+  hourly averages, or paging.
 
 ## Running it on Azure
 
