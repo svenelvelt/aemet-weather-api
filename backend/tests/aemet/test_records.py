@@ -1,4 +1,5 @@
 import json
+import logging
 from typing import Any
 
 import pytest
@@ -83,6 +84,25 @@ def test_text_is_decoded_as_iso_8859_15() -> None:
 
 def test_an_empty_list_has_no_observations_and_no_name() -> None:
     assert parse(b"[]") == (None, [])
+
+
+def test_a_repeated_time_keeps_its_first_reading_and_is_logged(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # Two readings at one instant would break the store's primary key and fail
+    # the whole month, so the repeat is dropped (written differently, same instant).
+    first = record(fhora="2025-01-15T00:10:00Z", temp=2.3)
+    repeat = record(fhora="2025-01-15T00:10:00+00:00", temp=9.9)
+    later = record(fhora="2025-01-15T00:20:00Z", temp=2.4)
+
+    _, observations = parse(payload(first, repeat, later))
+
+    assert [(o.observed_at, o.temperature) for o in observations] == [
+        (utc(2025, 1, 15, 0, 10), 2.3),
+        (utc(2025, 1, 15, 0, 20), 2.4),
+    ]
+    warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+    assert warnings == ["AEMET sent 1 repeated readings for station 89064; kept the first of each"]
 
 
 # --- Responses we cannot trust ----------------------------------------------------------

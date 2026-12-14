@@ -1,8 +1,10 @@
 """Turning AEMET's raw Antarctic records into observations."""
 
 import json
+import logging
 import math
-from datetime import UTC
+from collections.abc import Sequence
+from datetime import UTC, datetime
 from typing import Annotated, Final
 
 from pydantic import (
@@ -17,6 +19,8 @@ from pydantic import (
 
 from aemet_weather.aemet.errors import AemetInvalidResponseError
 from aemet_weather.domain.models import Observation
+
+logger = logging.getLogger(__name__)
 
 ENCODING: Final = "iso-8859-15"  # declared by AEMET for its data downloads
 
@@ -72,7 +76,7 @@ def parse_records(raw: object, station_id: str) -> tuple[str | None, list[Observ
     """Turn a parsed `datos` download for `station_id` into observations in UTC.
 
     Returns the station's name as AEMET gives it (`nombre`; None when there are
-    no records) and the observations.
+    no records) and the observations, one per instant.
 
     Raises AemetInvalidResponseError for anything that is not a list of records
     for that station.
@@ -101,4 +105,24 @@ def parse_records(raw: object, station_id: str) -> tuple[str | None, list[Observ
         )
         for r in records
     ]
-    return station_name, observations
+    return station_name, _first_per_instant(observations, station_id)
+
+
+def _first_per_instant(observations: Sequence[Observation], station_id: str) -> list[Observation]:
+    """Keep the first reading of each instant and log any repeats.
+
+    A repeat would break the store's primary key and fail the whole month;
+    one reading dropped from thousands barely moves an average.
+    """
+    by_instant: dict[datetime, Observation] = {}
+    for observation in observations:
+        by_instant.setdefault(observation.observed_at, observation)
+
+    repeats = len(observations) - len(by_instant)
+    if repeats:
+        logger.warning(
+            "AEMET sent %d repeated readings for station %s; kept the first of each",
+            repeats,
+            station_id,
+        )
+    return list(by_instant.values())
