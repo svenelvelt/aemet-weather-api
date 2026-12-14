@@ -90,7 +90,10 @@ class FreshnessPolicy:
     - Never stored: fetched.
     - Recent, data or empty: fetched again after `refresh_recent`, since AEMET
       may still be adding to it.
-    - Data, not recent: never fetched again (published data doesn't change).
+    - Data, not recent, but fetched while it was: fetched once more, since
+      AEMET may have added readings after that fetch.
+    - Data, fetched after it stopped being recent: never fetched again
+      (published data doesn't change).
     - Empty, not recent: fetched again after `refresh_old_empty`. AEMET
       publishes a year at a time, so the month may still await publication.
     - Empty, ended over `empty_final_after` ago: never fetched again. Its year
@@ -123,8 +126,12 @@ class FreshnessPolicy:
             return age >= self.refresh_recent
         match chunk.status:
             case ChunkStatus.DATA:
-                return False
+                return self._fetched_while_recent(month, chunk)
             case ChunkStatus.EMPTY:
                 return ended_ago <= self.empty_final_after and age >= self.refresh_old_empty
             case _:
                 assert_never(chunk.status)
+
+    def _fetched_while_recent(self, month: TimeRange, chunk: Chunk) -> bool:
+        """Whether the month was still recent when fetched, so it may lack later readings."""
+        return chunk.fetched_at - month.end <= self.recent_for

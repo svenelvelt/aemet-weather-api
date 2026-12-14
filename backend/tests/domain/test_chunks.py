@@ -86,7 +86,7 @@ def test_a_month_ending_on_data_from_is_not_fetched() -> None:
 
 
 def test_historic_data_is_never_fetched_again() -> None:
-    stored = chunk(month(2025, 1), 4464, fetched_at=utc(2025, 3, 1))
+    stored = chunk(month(2025, 1), 4464, fetched_at=utc(2025, 4, 1))
 
     assert should_fetch(month(2025, 1), stored, now=utc(2036, 1, 1)) is False
 
@@ -109,19 +109,20 @@ def test_a_recent_month_is_fetched_again_after_6_hours(
 
 
 @pytest.mark.parametrize(
-    ("ended_ago", "expected"),
+    ("fetched_after_end", "expected"),
     [
-        pytest.param(timedelta(days=30), True, id="ended exactly 30 days ago: still recent"),
-        pytest.param(timedelta(days=30, minutes=1), False, id="ended over 30 days ago: historic"),
+        pytest.param(-timedelta(days=15), True, id="fetched mid-month: fetched once more"),
+        pytest.param(timedelta(days=30), True, id="fetched 30 days after: fetched once more"),
+        pytest.param(timedelta(days=30, minutes=1), False, id="fetched over 30 days after: final"),
     ],
 )
-def test_data_becomes_historic_30_days_after_its_month_ends(
-    ended_ago: timedelta, expected: bool
+def test_data_is_final_once_fetched_over_30_days_after_its_month_ends(
+    fetched_after_end: timedelta, expected: bool
 ) -> None:
-    period = month(2026, 10)
-    stored = chunk(period, 100, fetched_at=period.end)
+    period = month(2026, 10)  # ended 40 days before NOW
+    stored = chunk(period, 100, fetched_at=period.end + fetched_after_end)
 
-    assert should_fetch(period, stored, now=period.end + ended_ago) is expected
+    assert should_fetch(period, stored) is expected
 
 
 @pytest.mark.parametrize(
