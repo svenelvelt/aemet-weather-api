@@ -19,6 +19,12 @@ test("raw values cover at most 31 days", () => {
   );
 });
 
+test("days are counted on the wall clock, like the API, whatever the clock changes", () => {
+  // Madrid's October lasts 31 days and an hour, its March 31 days less an hour.
+  expect(problemWithRange("2025-10-01T00:00", "2025-11-01T00:00", "none")).toBeNull();
+  expect(problemWithRange("2025-03-02T00:00", "2025-04-02T00:01", "none")).not.toBeNull();
+});
+
 test("means cover at most 3653 days", () => {
   expect(problemWithRange("2015-01-01T00:00", "2025-01-01T00:00", "daily")).toBeNull();
   expect(problemWithRange("2015-01-01T00:00", "2025-01-02T00:00", "daily")).toBe(

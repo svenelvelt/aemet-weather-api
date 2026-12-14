@@ -32,8 +32,8 @@ export function problemWithRange(
 }
 
 /**
- * Days between two `datetime-local` values. Both are read as if they were UTC,
- * which is exact except across a summer-time change, where it is an hour off.
+ * Days between two `datetime-local` values on the wall clock, as the API counts
+ * its limits. Reading both as if they were UTC leaves out the clock changes.
  */
 function elapsedDays(start: string, end: string): number {
   const milliseconds = Date.parse(`${end}Z`) - Date.parse(`${start}Z`);

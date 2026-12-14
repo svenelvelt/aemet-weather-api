@@ -7,6 +7,7 @@ from aemet_weather.domain.time_rules import (
     parse_instant,
     require_utc,
     to_local,
+    wall_clock_between,
 )
 from tests.builders import utc
 
@@ -108,3 +109,16 @@ def test_require_utc_names_the_value_when_it_is_naive() -> None:
 def test_require_utc_names_the_value_when_it_has_another_offset() -> None:
     with pytest.raises(ValueError, match="end must be in UTC"):
         require_utc(datetime(2026, 7, 1, 14, tzinfo=timezone(timedelta(hours=2))), "end")
+
+
+# Each period is one Madrid calendar month, given as UTC instants.
+@pytest.mark.parametrize(
+    ("start", "end"),
+    [
+        pytest.param(utc(2024, 12, 31, 23), utc(2025, 1, 31, 23), id="January"),
+        pytest.param(utc(2025, 9, 30, 22), utc(2025, 10, 31, 23), id="October: 31 days 1 h"),
+        pytest.param(utc(2025, 2, 28, 23), utc(2025, 3, 31, 22), id="March: 30 days 23 h"),
+    ],
+)
+def test_wall_clock_between_counts_madrid_calendar_days(start: datetime, end: datetime) -> None:
+    assert wall_clock_between(start, end) == timedelta(days=31)

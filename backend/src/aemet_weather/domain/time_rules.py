@@ -67,3 +67,14 @@ def to_local(instant: datetime) -> datetime:
     if instant.tzinfo is None:
         raise ValueError(f"instant needs a time zone, got {instant.isoformat()}")
     return instant.astimezone(MADRID)
+
+
+def wall_clock_between(start: datetime, end: datetime) -> timedelta:
+    """The time from `start` to `end` as Madrid's clocks show it.
+
+    Calendar days count 24 hours even on the days clocks change, so a Madrid
+    October is 31 days, though it lasts 31 days and an hour.
+    """
+    start_on_clock = to_local(start).replace(tzinfo=None)
+    end_on_clock = to_local(end).replace(tzinfo=None)
+    return end_on_clock - start_on_clock

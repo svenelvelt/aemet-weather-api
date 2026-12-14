@@ -7,7 +7,7 @@ import httpx
 import pytest
 
 from aemet_weather.aemet.errors import AemetUnavailableError
-from aemet_weather.api.query import weather_query
+from aemet_weather.api.query import InvalidQueryError, weather_query
 from aemet_weather.domain.chunks import Chunk
 from aemet_weather.domain.models import Aggregation, Observation
 from tests.api.conftest import NOW, World
@@ -191,6 +191,39 @@ def test_the_longest_allowed_ranges_make_a_query(
     )
 
     assert query.period.end - query.period.start in {timedelta(days=31), timedelta(days=3653)}
+
+
+@pytest.mark.parametrize(
+    ("start", "end", "accepted"),
+    [
+        pytest.param("2025-10-01T00:00:00", "2025-11-01T00:00:00", True, id="October"),
+        pytest.param("2025-10-01T00:00:00", "2025-11-01T00:00:01", False, id="October + 1 s"),
+        pytest.param("2025-03-02T00:00:00", "2025-04-02T00:00:00", True, id="31 days over March"),
+        pytest.param(
+            "2025-03-02T00:00:00", "2025-04-02T00:00:01", False, id="31 days over March + 1 s"
+        ),
+    ],
+)
+def test_range_limits_count_madrid_calendar_days_whatever_the_clock_changes(
+    world: World, start: str, end: str, accepted: bool
+) -> None:
+    # Madrid's October lasts 31 days and an hour, its March 31 days less an hour.
+    assert makes_a_query(world, start, end, Aggregation.NONE) is accepted
+
+
+def makes_a_query(world: World, start: str, end: str, aggregation: Aggregation) -> bool:
+    try:
+        weather_query(
+            start=start,
+            end=end,
+            station_ids=["89064"],
+            aggregation=aggregation,
+            fields=[],
+            settings=world.settings,
+        )
+    except InvalidQueryError:
+        return False
+    return True
 
 
 @pytest.mark.parametrize(

@@ -6,7 +6,11 @@ from datetime import datetime, timedelta
 
 from aemet_weather.domain.models import Aggregation, Field, Station, resolve_fields
 from aemet_weather.domain.ranges import TimeRange
-from aemet_weather.domain.time_rules import InvalidDatetimeError, parse_instant
+from aemet_weather.domain.time_rules import (
+    InvalidDatetimeError,
+    parse_instant,
+    wall_clock_between,
+)
 from aemet_weather.service import WeatherQuery
 from aemet_weather.settings import Settings
 
@@ -88,7 +92,9 @@ def _period(
     if first >= last:
         problems.append(QueryProblem("end", "must be after start"))
         return None
-    if last - first > longest:
+    # Counted in Madrid calendar days, like the buckets, so a whole month of
+    # 31 days fits even when one of its days has 25 hours.
+    if wall_clock_between(first, last) > longest:
         message = f"the range may be at most {longest.days} days for this aggregation"
         problems.append(QueryProblem("end", message))
         return None
