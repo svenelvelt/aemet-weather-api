@@ -305,12 +305,13 @@ class WeatherService:
             return
 
         errors = _errors_of(missing, outcomes)
-        if errors:
+        if not _only_refused_slots(errors):
             raise _caller_error(errors, self._limits.retry_after) from errors[0]
 
         still_missing = len(missing) + plan.missing_deferred
         months_loaded = plan.months_total - still_missing
-        raise LoadingInProgressError(months_loaded, plan.months_total, self._limits.retry_after)
+        retry_after = _longest_wait(errors, self._limits.retry_after)
+        raise LoadingInProgressError(months_loaded, plan.months_total, retry_after)
 
     # --- Reading ----------------------------------------------------------------------------
 
@@ -368,16 +369,25 @@ def _is_stale(plan: LoadPlan, unfinished: Sequence[MonthLoad]) -> bool:
     return True
 
 
+def _only_refused_slots(errors: Sequence[Exception]) -> bool:
+    """Every failure was our own rate limiter saying "not yet", which is loading, not an outage."""
+    return all(isinstance(error, NoCallSlotError) for error in errors)
+
+
 def _caller_error(errors: Sequence[Exception], default_wait: timedelta) -> WeatherServiceError:
     """The answer for months that failed to load: unusable answers first, else unavailable."""
     if any(isinstance(error, InvalidSourceResponseError) for error in errors):
         return UnusableSourceAnswerError("the source's answer could not be used")
+    return SourceUnavailableError(_longest_wait(errors, default_wait))
 
+
+def _longest_wait(errors: Sequence[Exception], default_wait: timedelta) -> timedelta:
+    """The longest wait the errors name, so a retry comes after every one; else the default."""
     waits = []
     for error in errors:
         if isinstance(error, CircuitOpenError | NoCallSlotError):
             waits.append(error.retry_after)
-    return SourceUnavailableError(max(waits, default=default_wait))
+    return max(waits, default=default_wait)
 
 
 def _since(started: float) -> timedelta:

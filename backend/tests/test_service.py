@@ -59,6 +59,12 @@ class SourceGarbageError(InvalidSourceResponseError):
     pass
 
 
+class SourceRefusesError(SourceError):
+    """Like a quota refusal: an outage, but not worth retrying at once."""
+
+    outage = True
+
+
 async def no_sleep(_: float) -> None:
     return None
 
@@ -273,14 +279,35 @@ async def test_an_unusable_answer_for_a_month_never_stored_is_its_own_error() ->
         await setup.service().weather(query(MARCH))
 
 
-async def test_a_refusal_by_the_rate_limiter_says_when_to_retry() -> None:
-    setup = Setup(limiter=FakeRateLimiter(allowed=0, retry_after=timedelta(seconds=45)))
+async def test_a_refusal_by_our_rate_limiter_is_loading_with_its_wait_not_an_outage() -> None:
+    setup = Setup(limiter=FakeRateLimiter(allowed=1, retry_after=timedelta(seconds=45)))
+    service = setup.service()
+    spring = TimeRange(MARCH.start, MAY.end)
+
+    with pytest.raises(LoadingInProgressError) as loading:
+        await service.weather(query(spring))
+
+    error = loading.value
+    assert (error.months_loaded, error.months_total, error.retry_after) == (
+        1,
+        3,
+        timedelta(seconds=45),
+    )
+    assert len(setup.source.calls) == 1
+
+
+async def test_an_outage_outweighs_a_refusal_by_our_rate_limiter() -> None:
+    setup = Setup(
+        limiter=FakeRateLimiter(allowed=1, retry_after=timedelta(seconds=45)),
+        limits=LoadLimits(concurrent_fetches=1),
+    )
+    setup.source.fails(JCI.id, MARCH.start, SourceRefusesError())
 
     with pytest.raises(SourceUnavailableError) as unavailable:
-        await setup.service().weather(query(MARCH))
+        await setup.service().weather(query(TimeRange(MARCH.start, APRIL.end)))
 
     assert unavailable.value.retry_after == timedelta(seconds=45)
-    assert setup.source.calls == []
+    assert setup.source.calls == [(JCI.id, MARCH)]
 
 
 async def test_an_open_circuit_says_when_to_retry_and_stops_the_retries() -> None:

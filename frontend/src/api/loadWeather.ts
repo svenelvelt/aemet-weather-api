@@ -13,9 +13,10 @@ export interface LoadOptions {
   maxAttempts?: number;
 }
 
-// The API fetches up to 10 months per request, so ten years of two stations
-// (240 months) needs about 24 rounds; 30 leaves room for a few AEMET hiccups.
-const MAX_ATTEMPTS = 30;
+// The API's rate limit loads about 15 months a minute, and the page asks again
+// every 20 to 40 s, so ten years of two stations (240 months) takes about
+// 16 minutes and up to about 48 rounds; 60 leaves room for a few AEMET hiccups.
+const MAX_ATTEMPTS = 60;
 // When the API names no wait: AEMET's rate limit resets every minute.
 const DEFAULT_WAIT_SECONDS = 5;
 
