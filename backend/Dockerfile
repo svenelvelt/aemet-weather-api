@@ -1,6 +1,6 @@
 # Build stage: install the locked dependencies and the app into a virtual environment.
 FROM ghcr.io/astral-sh/uv:0.13.15 AS uv
-FROM python:3.13-slim-trixie AS build
+FROM python:3.15-slim-trixie AS build
 
 COPY --from=uv /uv /usr/local/bin/uv
 ENV UV_COMPILE_BYTECODE=1 \
@@ -18,7 +18,7 @@ RUN uv sync --locked --no-dev --no-editable
 
 
 # Runtime stage: the environment and the migrations, without uv or build tools.
-FROM python:3.13-slim-trixie
+FROM python:3.15-slim-trixie
 
 RUN groupadd --system --gid 10001 app \
     && useradd --system --uid 10001 --gid app --no-create-home app
